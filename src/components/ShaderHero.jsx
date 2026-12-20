@@ -115,7 +115,7 @@ export function ShaderHero() {
     );
     io.observe(section);
 
-    const getMaxDpr = () => (window.innerWidth < 768 ? 1.0 : 1.25);
+    const getMaxDpr = () => (window.innerWidth < 768 ? 1.0 : 1.15);
     const onResize = () => prog.resize(getMaxDpr());
     const onMove = (e) => {
       if (!visibleRef.current) return;
@@ -133,7 +133,7 @@ export function ShaderHero() {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
 
-      if (visibleRef.current && (!renderedOnce || (!pausedRef.current && !reduced))) {
+      if (!document.hidden && visibleRef.current && (!renderedOnce || (!pausedRef.current && !reduced))) {
         if (!pausedRef.current && !reduced) {
           simTime += dt;
           pointer.current.x += (pointer.current.tx - pointer.current.x) * 0.05;

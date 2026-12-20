@@ -23,7 +23,7 @@ export function LiquidGlassDefs() {
           <feTurbulence
             type="fractalNoise"
             baseFrequency="0.012 0.024"
-            numOctaves="2"
+            numOctaves="1"
             seed="7"
             result="noise"
           />
@@ -48,7 +48,7 @@ export function LiquidGlassDefs() {
           <feTurbulence
             type="fractalNoise"
             baseFrequency="0.018 0.032"
-            numOctaves="2"
+            numOctaves="1"
             seed="13"
             result="noise"
           />

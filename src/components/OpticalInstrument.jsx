@@ -221,7 +221,7 @@ export function OpticalInstrument() {
     const uDphi = prog.u('u_dphi');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const getMaxDpr = () => (window.innerWidth < 768 ? 1.0 : 1.25);
+    const getMaxDpr = () => (window.innerWidth < 768 ? 1.0 : 1.15);
     const ro = new ResizeObserver(() => prog.resize(getMaxDpr()));
     ro.observe(canvas);
     prog.resize(getMaxDpr());
@@ -248,7 +248,7 @@ export function OpticalInstrument() {
     const frame = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (visibleRef.current && modeRef.current === 0 && (!renderedOnce || (!pausedRef.current && !reduced))) {
+      if (!document.hidden && visibleRef.current && modeRef.current === 0 && (!renderedOnce || (!pausedRef.current && !reduced))) {
         if (!pausedRef.current && !reduced) {
           simTime += dt;
           pointer.current.x += (pointer.current.tx - pointer.current.x) * 0.14;
@@ -296,8 +296,8 @@ export function OpticalInstrument() {
     const offCtx = off.getContext('2d');
     let offImg = null;
 
-    // 2,400 quartz sand grains migrating onto exact stationary nodal lines Phi(x, y) = 0
-    const SAND_COUNT = 2400;
+    // Adaptive sand count keeps mobile & laptop both buttery smooth (1,500 mobile / 2,400 desktop)
+    const SAND_COUNT = window.innerWidth < 768 ? 1500 : 2400;
     const sand = Array.from({ length: SAND_COUNT }, () => ({
       x: Math.random(),
       y: Math.random(),
@@ -361,7 +361,7 @@ export function OpticalInstrument() {
       last = now;
       const curMode = modeRef.current;
 
-      if (visibleRef.current && (curMode === 1 || curMode === 2)) {
+      if (!document.hidden && visibleRef.current && (curMode === 1 || curMode === 2)) {
         const isPaused = pausedRef.current;
         if (!isPaused) simTime += dt;
 
@@ -408,8 +408,8 @@ export function OpticalInstrument() {
           ctx.fillStyle = aura;
           ctx.fillRect(0, 0, w, h);
 
-          // High-resolution standing-wave basin + whisper-thin exact nodal guide Phi = 0
-          const res = 76;
+          // Crisp bilinear-smoothed standing-wave basin + exact nodal guide Phi = 0
+          const res = 56;
           if (off.width !== res || off.height !== res || !offImg) {
             off.width = res;
             off.height = res;
