@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Lenis from 'lenis';
 import { DitherPortrait } from './components/DitherPortrait';
 import { GalleryWork } from './components/GalleryWork';
+import { LiquidGlassDefs } from './components/LiquidGlassDefs';
 import { NavBar } from './components/NavBar';
 import { OpticalInstrument } from './components/OpticalInstrument';
 import { ShaderHero } from './components/ShaderHero';
@@ -100,6 +101,7 @@ export function App() {
 
   return (
     <>
+      <LiquidGlassDefs />
       <div className="scroll-hairline" aria-hidden="true" />
       <SmoothCursor />
       <NavBar />
