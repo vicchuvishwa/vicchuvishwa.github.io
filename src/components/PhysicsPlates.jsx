@@ -130,8 +130,8 @@ const THERMAL_FRAG = `
     float aspect = u_res.x / max(u_res.y, 1.0);
     vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0);
 
-    // Physical box dimensions preserving a:b = 0.25:0.18 with breathing room for HUD
-    float scale = min((aspect * 0.42) / BOX_A, 0.33 / BOX_B);
+    // Physical box dimensions preserving a:b = 0.25:0.18 with clean breathing room for single-line HUD
+    float scale = min((aspect * 0.44) / BOX_A, 0.36 / BOX_B);
     vec2 boxHalf = vec2(BOX_A, BOX_B) * scale;
     vec2 q = abs(p) - boxHalf;
     float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
@@ -212,21 +212,26 @@ function ThermalPlate() {
     let raf = 0;
     let lastHudUpdate = 0;
 
-    const ro = new ResizeObserver(() => prog.resize(1.5));
+    const getMaxDpr = () => (window.innerWidth < 768 ? 1.0 : 1.25);
+    const ro = new ResizeObserver(() => prog.resize(getMaxDpr()));
     ro.observe(canvas);
-    prog.resize(1.5);
+    prog.resize(getMaxDpr());
 
     const updateHud = (tH) => {
       const tWall = thermalAt(PROBE_WALL.x, PROBE_WALL.y, tH);
       const tMid = thermalAt(PROBE_MID.x, PROBE_MID.y, tH);
       const tCore = thermalAt(PROBE_CORE.x, PROBE_CORE.y, tH);
       const pot = potencyFraction(tH) * 100.0;
+      const compact = canvas.getBoundingClientRect().width < 460;
       if (hudTopRef.current) {
-        hudTopRef.current.textContent = `2D Fourier PDE · T₀=2 °C → T_amb=30 °C · t = ${tH.toFixed(1)} h`;
+        hudTopRef.current.textContent = compact
+          ? `2D Heat PDE · 2→30 °C · t=${tH.toFixed(1)} h`
+          : `2D Fourier PDE · T₀=2 °C → T_amb=30 °C · t = ${tH.toFixed(1)} h`;
       }
       if (hudBotRef.current) {
-        hudBotRef.current.textContent =
-          `P1 wall ${tWall.toFixed(1)}°C · P2 mid ${tMid.toFixed(1)}°C · P3 core ${tCore.toFixed(1)}°C · P/P₀ ${pot.toFixed(1)}%`;
+        hudBotRef.current.textContent = compact
+          ? `P1 ${tWall.toFixed(1)}° · P2 ${tMid.toFixed(1)}° · P3 ${tCore.toFixed(1)}° · ${pot.toFixed(1)}%`
+          : `P1 wall ${tWall.toFixed(1)}°C · P2 mid ${tMid.toFixed(1)}°C · P3 core ${tCore.toFixed(1)}°C · P/P₀ ${pot.toFixed(1)}%`;
       }
     };
 
@@ -235,21 +240,23 @@ function ThermalPlate() {
     const tick = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (!reduced) {
-        elapsed = (elapsed + dt) % THERMAL_SWEEP_S;
-        pulseT += dt;
-      }
-      // Start at 1.0 h where high-order Fourier modes have fully decayed (zero Gibbs ringing, strict T_wall > T_mid > T_core)
-      const tH = 1.0 + (elapsed / THERMAL_SWEEP_S) * (THERMAL_MAX_H - 1.0);
+      if (!document.hidden) {
+        if (!reduced) {
+          elapsed = (elapsed + dt) % THERMAL_SWEEP_S;
+          pulseT += dt;
+        }
+        // Start at 1.0 h where high-order Fourier modes have fully decayed (zero Gibbs ringing, strict T_wall > T_mid > T_core)
+        const tH = 1.0 + (elapsed / THERMAL_SWEEP_S) * (THERMAL_MAX_H - 1.0);
 
-      prog.gl.uniform2f(uRes, canvas.width, canvas.height);
-      prog.gl.uniform1f(uTimeH, tH);
-      prog.gl.uniform1f(uPulse, pulseT);
-      prog.draw();
+        prog.gl.uniform2f(uRes, canvas.width, canvas.height);
+        prog.gl.uniform1f(uTimeH, tH);
+        prog.gl.uniform1f(uPulse, pulseT);
+        prog.draw();
 
-      if (now - lastHudUpdate > 90) {
-        updateHud(tH);
-        lastHudUpdate = now;
+        if (now - lastHudUpdate > 90) {
+          updateHud(tH);
+          lastHudUpdate = now;
+        }
       }
       raf = requestAnimationFrame(tick);
     };

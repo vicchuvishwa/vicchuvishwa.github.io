@@ -1572,8 +1572,14 @@ dialog[open]:where(:not([data-closing]))::backdrop {
     grid-template-columns: 1fr;
     gap: 3rem;
   }
-  .study-item:nth-child(even) {
+  .study-item:nth-child(even),
+  .gallery-grid:has(.featured-full) .study-item:nth-child(odd):not(.featured-full) {
     margin-top: 0;
+  }
+  /* Match featured 01 (PINN) & closing 06 plates to crisp 4:3 like every other card on mobile */
+  .study-item.featured-full .study-plate,
+  .gallery-grid:has(.featured-full) .study-item:last-child .study-plate {
+    aspect-ratio: 4 / 3;
   }
   .areas-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1626,8 +1632,17 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   }
   .instrument-modes {
     max-width: 100%;
-    flex-wrap: wrap;
-    border-radius: 18px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 999px;
+  }
+  .instrument-modes::-webkit-scrollbar {
+    display: none;
+  }
+  .instrument-modes .mode-btn {
+    flex-shrink: 0;
   }
   .lab-eq-pill {
     border-radius: 14px;
