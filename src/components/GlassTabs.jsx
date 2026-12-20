@@ -28,13 +28,13 @@ export function GlassTabs({
     const activeBtn = btnRefs.current[idx];
     if (!container || !activeBtn) return;
 
-    const cRect = container.getBoundingClientRect();
-    const bRect = activeBtn.getBoundingClientRect();
+    // Use offsetLeft/offsetTop relative to container's scroll content box so horizontal
+    // scrolling on mobile never shifts or strands the sliding glass lens off the active tab.
     setLens({
-      left: bRect.left - cRect.left,
-      top: bRect.top - cRect.top,
-      width: bRect.width,
-      height: bRect.height,
+      left: activeBtn.offsetLeft,
+      top: activeBtn.offsetTop,
+      width: activeBtn.offsetWidth,
+      height: activeBtn.offsetHeight,
       ready: true,
     });
   };
