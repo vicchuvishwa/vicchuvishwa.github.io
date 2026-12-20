@@ -450,6 +450,30 @@ button {
   background: var(--bg);
 }
 
+.hero-aurora-fallback {
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 52% at 62% 38%, rgba(140, 99, 255, 0.56) 0%, rgba(61, 107, 255, 0.24) 42%, transparent 72%),
+    radial-gradient(38% 46% at 32% 68%, rgba(36, 214, 255, 0.44) 0%, rgba(132, 235, 92, 0.18) 46%, transparent 76%),
+    radial-gradient(36% 40% at 78% 72%, rgba(255, 156, 66, 0.28) 0%, transparent 70%),
+    var(--bg);
+  filter: blur(28px) saturate(135%);
+  animation: hero-aurora-drift 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.hero-aurora-fallback.paused {
+  animation-play-state: paused;
+}
+
+@keyframes hero-aurora-drift {
+  0% { transform: translate3d(-2%, -1%, 0) scale(1.02) rotate(-1.5deg); }
+  50% { transform: translate3d(2%, 1.5%, 0) scale(1.06) rotate(1.2deg); }
+  100% { transform: translate3d(-1%, 2%, 0) scale(1.03) rotate(-0.8deg); }
+}
+
 .hero-shader {
   position: absolute;
   inset: 0;
@@ -457,6 +481,7 @@ button {
   height: 100%;
   display: block;
   pointer-events: none;
+  transition: opacity 260ms ease;
 }
 
 .hero-vignette {

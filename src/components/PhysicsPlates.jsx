@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { createShaderProgram } from '../utils/webgl';
 
 // Shared physical constants for 01 PINN Cold-Chain (2D Heat Diffusion + Arrhenius Kinetics)
 const THERMAL_A = 0.25;          // m (box half-width: 50 cm total)
@@ -85,111 +84,35 @@ const WRAP_STYLE = {
   height: '100%',
 };
 
-// 01: Flagship PINN Cold-Chain — Exact separable 2D Fourier cosine series for ∂T/∂t = α∇²T
-// Rectangle [-a, a] × [-b, b], uniform initial T₀ = 2 °C, Dirichlet ambient boundary T_amb = 30 °C
-const THERMAL_FRAG = `
-  precision highp float;
-  varying vec2 v_uv;
-  uniform vec2 u_res;
-  uniform float u_timeH;
-  uniform float u_pulse;
-
-  const float PI = 3.14159265359;
-  const float BOX_A = 0.25;
-  const float BOX_B = 0.18;
-  const float ALPHA_H = 0.00072;
-  const float T0_C = 2.0;
-  const float TAMB_C = 30.0;
-
-  // Exact 10-term odd Fourier cosine factor θ_x(x, t) ∈ [0, 1]
-  float theta1D(float pos, float halfLen, float tH) {
-    float sum = 0.0;
-    for (int n = 0; n < 10; n++) {
-      float m = float(2 * n + 1);
-      float kn = (m * PI) / (2.0 * halfLen);
-      float sgn = (n - 2 * (n / 2) == 0) ? 1.0 : -1.0;
-      sum += (sgn / m) * cos(kn * pos) * exp(-ALPHA_H * kn * kn * tH);
-    }
-    return clamp((4.0 / PI) * sum, 0.0, 1.0);
+// Scientific temperature colormap mapped cleanly across [2 °C, 30 °C]
+function thermalRgb(normT) {
+  let r, g, b;
+  if (normT < 0.214) {
+    const t = normT / 0.214;
+    r = 0.05 + (0.07 - 0.05) * t;
+    g = 0.15 + (0.56 - 0.15) * t;
+    b = 0.52 + (0.92 - 0.52) * t;
+  } else if (normT < 0.500) {
+    const t = (normT - 0.214) / 0.286;
+    r = 0.07 + (0.16 - 0.07) * t;
+    g = 0.56 + (0.84 - 0.56) * t;
+    b = 0.92 + (0.68 - 0.92) * t;
+  } else if (normT < 0.750) {
+    const t = (normT - 0.500) / 0.250;
+    r = 0.16 + (0.98 - 0.16) * t;
+    g = 0.84 + (0.60 - 0.84) * t;
+    b = 0.68 + (0.16 - 0.68) * t;
+  } else {
+    const t = Math.min(1, Math.max(0, (normT - 0.750) / 0.250));
+    r = 0.98 + (0.92 - 0.98) * t;
+    g = 0.60 + (0.22 - 0.60) * t;
+    b = 0.16 + (0.20 - 0.16) * t;
   }
+  return [r, g, b];
+}
 
-  // Scientific temperature colormap mapped cleanly across [2 °C, 30 °C]
-  vec3 thermalColor(float normT) {
-    vec3 cCold = vec3(0.05, 0.15, 0.52); // ~2 °C (safe cryogenic core)
-    vec3 cSafe = vec3(0.07, 0.56, 0.92); // ~8 °C (cold-chain threshold)
-    vec3 cEdge = vec3(0.16, 0.84, 0.68); // ~16 °C (excursion onset)
-    vec3 cWarn = vec3(0.98, 0.60, 0.16); // ~23 °C (thermal breach)
-    vec3 cHot  = vec3(0.92, 0.22, 0.20); // ~30 °C (ambient equilibrium)
-    if (normT < 0.214) return mix(cCold, cSafe, normT / 0.214);
-    if (normT < 0.500) return mix(cSafe, cEdge, (normT - 0.214) / 0.286);
-    if (normT < 0.750) return mix(cEdge, cWarn, (normT - 0.500) / 0.250);
-    return mix(cWarn, cHot, clamp((normT - 0.750) / 0.250, 0.0, 1.0));
-  }
-
-  void main() {
-    float aspect = u_res.x / max(u_res.y, 1.0);
-    vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0);
-
-    // Physical box dimensions preserving a:b = 0.25:0.18 with clean breathing room for single-line HUD
-    float scale = min((aspect * 0.44) / BOX_A, 0.36 / BOX_B);
-    vec2 boxHalf = vec2(BOX_A, BOX_B) * scale;
-    vec2 q = abs(p) - boxHalf;
-    float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-
-    vec2 phys = p / scale;
-    float inside = step(abs(phys.x), BOX_A) * step(abs(phys.y), BOX_B);
-    float thX = theta1D(clamp(phys.x, -BOX_A, BOX_A), BOX_A, u_timeH);
-    float thY = theta1D(clamp(phys.y, -BOX_B, BOX_B), BOX_B, u_timeH);
-    float th = thX * thY;
-
-    float tempC = TAMB_C - (TAMB_C - T0_C) * th;
-    float normT = clamp((tempC - T0_C) / (TAMB_C - T0_C), 0.0, 1.0);
-
-    vec3 bg = vec3(0.02, 0.025, 0.044);
-    vec3 heatCol = thermalColor(normT);
-
-    // Exact isothermal contours every 4 °C (7 intervals over 28 °C span)
-    float isoFrac = abs(fract((tempC - T0_C) / 4.0) - 0.5);
-    float contour = exp(-isoFrac * 34.0) * 0.58;
-
-    // Special brighter dashed-style highlight along 8 °C vaccine safe threshold
-    float safeBand = exp(-abs(tempC - 8.0) * 5.2);
-
-    float insideMask = 1.0 - smoothstep(-0.004, 0.006, sdf);
-    float wallOutline = exp(-abs(sdf) * 110.0);
-    vec3 ambientCol = mix(bg, vec3(0.45, 0.14, 0.16), exp(-max(sdf, 0.0) * 6.5) * 0.24);
-    vec3 boxCol = heatCol * 0.78 + vec3(0.95) * contour * 0.36 + vec3(0.35, 0.96, 1.0) * safeBand * 0.35 * inside;
-
-    vec3 col = mix(ambientCol, boxCol, insideMask);
-    col += vec3(0.60, 0.88, 1.0) * wallOutline * 0.78;
-
-    // 3 strictly stationary ESP32 waterproof probe sensors: P1 wall, P2 mid, P3 core
-    vec2 n1 = vec2(-0.82 * BOX_A, 0.0) * scale;
-    vec2 n2 = vec2( 0.45 * BOX_A, -0.40 * BOX_B) * scale;
-    vec2 n3 = vec2( 0.0, 0.0);
-
-    for (int i = 0; i < 3; i++) {
-      vec2 np = (i == 0) ? n1 : (i == 1) ? n2 : n3;
-      float d = length(p - np);
-      // Heartbeat telemetry ring (wireless packet pulse — probe itself never moves!)
-      float phase = fract(u_pulse * 0.42 + float(i) * 0.33);
-      float ring = exp(-abs(d - (0.016 + 0.042 * phase)) * 115.0) * (1.0 - phase) * 0.75;
-      float coreDot = 1.0 - smoothstep(0.008, 0.014, d);
-      vec3 probeTint = (i == 0) ? vec3(1.0, 0.62, 0.26) : (i == 1) ? vec3(0.35, 0.95, 0.86) : vec3(0.42, 0.86, 1.0);
-      col += probeTint * ring;
-      col += vec3(1.0, 0.98, 0.92) * coreDot * 0.95;
-      col += probeTint * exp(-d * 60.0) * 0.48;
-    }
-
-    // Subtle spatial calibration grid
-    vec2 grid = abs(fract(v_uv * vec2(22.0, 10.0)) - 0.5);
-    float gLine = smoothstep(0.492, 0.5, max(grid.x, grid.y)) * 0.038;
-    col += vec3(0.6, 0.85, 1.0) * gLine;
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
-
+// 01: Flagship PINN Cold-Chain — Pure 2D Canvas (zero WebGL context risk!)
+// Exact separable 2D Fourier cosine series for ∂T/∂t = α∇²T, T₀ = 2 °C → T_amb = 30 °C
 function ThermalPlate() {
   const canvasRef = useRef(null);
   const hudTopRef = useRef(null);
@@ -198,24 +121,36 @@ function ThermalPlate() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const prog = createShaderProgram(canvas, THERMAL_FRAG);
-    if (!prog) return;
-    const uRes = prog.u('u_res');
-    const uTimeH = prog.u('u_timeH');
-    const uPulse = prog.u('u_pulse');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const off = document.createElement('canvas');
+    const offCtx = off.getContext('2d');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // Start partway through transit so the initial frame immediately shows isotherms & lag
     let elapsed = (10.0 / THERMAL_MAX_H) * THERMAL_SWEEP_S;
     let pulseT = 0;
     let last = performance.now();
     let raf = 0;
     let lastHudUpdate = 0;
+    let offImg = null;
+    let thXArr = new Float32Array(0);
+    let thYArr = new Float32Array(0);
 
-    const getMaxDpr = () => (window.innerWidth < 768 ? 1.0 : 1.25);
-    const ro = new ResizeObserver(() => prog.resize(getMaxDpr()));
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.0 : 1.5);
+      const r = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(r.width));
+      const h = Math.max(1, Math.round(r.height));
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    const ro = new ResizeObserver(resize);
     ro.observe(canvas);
-    prog.resize(getMaxDpr());
+    resize();
 
     const updateHud = (tH) => {
       const tWall = thermalAt(PROBE_WALL.x, PROBE_WALL.y, tH);
@@ -235,7 +170,133 @@ function ThermalPlate() {
       }
     };
 
-    updateHud(1.0 + (elapsed / THERMAL_SWEEP_S) * (THERMAL_MAX_H - 1.0));
+    const drawField = (tH, nowPulse) => {
+      const r = canvas.getBoundingClientRect();
+      const w = Math.max(10, r.width);
+      const h = Math.max(10, r.height);
+
+      // Background + calibration grid
+      ctx.fillStyle = '#05060b';
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(153, 217, 255, 0.045)';
+      ctx.lineWidth = 1;
+      const gxStep = w / 22;
+      const gyStep = h / 10;
+      ctx.beginPath();
+      for (let i = 1; i < 22; i++) {
+        ctx.moveTo(i * gxStep, 0);
+        ctx.lineTo(i * gxStep, h);
+      }
+      for (let j = 1; j < 10; j++) {
+        ctx.moveTo(0, j * gyStep);
+        ctx.lineTo(w, j * gyStep);
+      }
+      ctx.stroke();
+
+      // Physical box dimensions preserving a:b = 0.25:0.18 with breathing room for single-line HUD
+      const aspect = w / Math.max(h, 1);
+      const scale = Math.min((aspect * 0.44) / THERMAL_A, 0.36 / THERMAL_B) * h;
+      const boxW = 2 * THERMAL_A * scale;
+      const boxH = 2 * THERMAL_B * scale;
+      const bx = (w - boxW) * 0.5;
+      const by = (h - boxH) * 0.5;
+
+      // Soft warm ambient halo around insulated box
+      const halo = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(boxW, boxH) * 0.3, w * 0.5, h * 0.5, Math.max(boxW, boxH) * 0.78);
+      halo.addColorStop(0, 'rgba(160, 44, 48, 0.30)');
+      halo.addColorStop(1, 'rgba(5, 6, 11, 0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, w, h);
+
+      // Separable exact 2D Fourier series on crisp offscreen bitmap (160×115 -> instant!)
+      const iw = 160;
+      const ih = 115;
+      if (off.width !== iw || off.height !== ih || !offImg) {
+        off.width = iw;
+        off.height = ih;
+        offImg = offCtx.createImageData(iw, ih);
+        thXArr = new Float32Array(iw);
+        thYArr = new Float32Array(ih);
+      }
+      for (let i = 0; i < iw; i++) {
+        const px = ((i + 0.5) / iw - 0.5) * 2 * THERMAL_A;
+        thXArr[i] = theta1D(px, THERMAL_A, tH);
+      }
+      for (let j = 0; j < ih; j++) {
+        const py = (0.5 - (j + 0.5) / ih) * 2 * THERMAL_B;
+        thYArr[j] = theta1D(py, THERMAL_B, tH);
+      }
+
+      const data = offImg.data;
+      const span = THERMAL_TAMB_C - THERMAL_T0_C;
+      for (let j = 0; j < ih; j++) {
+        const ty = thYArr[j];
+        const row = j * iw * 4;
+        for (let i = 0; i < iw; i++) {
+          const tempC = THERMAL_TAMB_C - span * thXArr[i] * ty;
+          const normT = Math.min(1, Math.max(0, (tempC - THERMAL_T0_C) / span));
+          const [cr, cg, cb] = thermalRgb(normT);
+          const isoRaw = ((tempC - THERMAL_T0_C) / 4.0) % 1;
+          const isoFrac = Math.abs((isoRaw < 0 ? isoRaw + 1 : isoRaw) - 0.5);
+          const contour = Math.exp(-isoFrac * 34.0) * 0.58;
+          const safeBand = Math.exp(-Math.abs(tempC - 8.0) * 5.2);
+
+          const idx = row + i * 4;
+          data[idx] = Math.min(255, Math.round((cr * 0.78 + 0.95 * contour * 0.36 + 0.35 * safeBand * 0.35) * 255));
+          data[idx + 1] = Math.min(255, Math.round((cg * 0.78 + 0.95 * contour * 0.36 + 0.96 * safeBand * 0.35) * 255));
+          data[idx + 2] = Math.min(255, Math.round((cb * 0.78 + 0.95 * contour * 0.36 + 1.0 * safeBand * 0.35) * 255));
+          data[idx + 3] = 255;
+        }
+      }
+      offCtx.putImageData(offImg, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(off, bx, by, boxW, boxH);
+
+      // Crisp luminous box wall outline
+      ctx.strokeStyle = 'rgba(153, 224, 255, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.shadowColor = 'rgba(120, 210, 255, 0.55)';
+      ctx.shadowBlur = 10;
+      ctx.strokeRect(bx, by, boxW, boxH);
+      ctx.shadowBlur = 0;
+
+      // 3 strictly stationary ESP32 waterproof probe sensors: P1 wall, P2 mid, P3 core
+      const probes = [
+        { p: PROBE_WALL, rgb: '255, 158, 66' },
+        { p: PROBE_MID, rgb: '89, 242, 219' },
+        { p: PROBE_CORE, rgb: '107, 219, 255' },
+      ];
+      probes.forEach(({ p, rgb }, idx) => {
+        const sx = w * 0.5 + p.x * scale;
+        const sy = h * 0.5 - p.y * scale;
+        const phase = (nowPulse * 0.42 + idx * 0.33) % 1;
+        const ringR = 5 + phase * 15;
+
+        ctx.beginPath();
+        ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rgb}, ${(1 - phase) * 0.78})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, 12);
+        glow.addColorStop(0, `rgba(${rgb}, 0.62)`);
+        glow.addColorStop(1, `rgba(${rgb}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fff9ec';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.1, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    };
+
+    const initialT = 1.0 + (elapsed / THERMAL_SWEEP_S) * (THERMAL_MAX_H - 1.0);
+    updateHud(initialT);
+    drawField(initialT, pulseT);
 
     const tick = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -245,14 +306,8 @@ function ThermalPlate() {
           elapsed = (elapsed + dt) % THERMAL_SWEEP_S;
           pulseT += dt;
         }
-        // Start at 1.0 h where high-order Fourier modes have fully decayed (zero Gibbs ringing, strict T_wall > T_mid > T_core)
         const tH = 1.0 + (elapsed / THERMAL_SWEEP_S) * (THERMAL_MAX_H - 1.0);
-
-        prog.gl.uniform2f(uRes, canvas.width, canvas.height);
-        prog.gl.uniform1f(uTimeH, tH);
-        prog.gl.uniform1f(uPulse, pulseT);
-        prog.draw();
-
+        drawField(tH, pulseT);
         if (now - lastHudUpdate > 90) {
           updateHud(tH);
           lastHudUpdate = now;
@@ -265,7 +320,6 @@ function ThermalPlate() {
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      prog.dispose();
     };
   }, []);
 
@@ -278,42 +332,8 @@ function ThermalPlate() {
   );
 }
 
-// 02: Michelson Interferometer — Exact Haidinger fringes (He–Ne 632.8 nm)
-// δ = (4πd/λ) cos θ,  I = I₀ cos²(δ/2) = ½ I₀ (1 + cos δ)
-// Monotonic collapsing sweep (d/λ decreasing 42 → 10): fringes collapse cleanly into center
-const RINGS_PLATE_FRAG = `
-  precision highp float;
-  varying vec2 v_uv;
-  uniform vec2 u_res;
-  uniform float u_dOverLambda;
-
-  const float PI = 3.14159265359;
-  const float F_EFF = 0.85; // effective collimation / viewing lens focal length
-
-  void main() {
-    vec2 uv = (v_uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0);
-    float r = length(uv);
-    float tanTheta = r / F_EFF;
-    float cosTheta = inversesqrt(1.0 + tanTheta * tanTheta);
-
-    // Exact Haidinger phase difference & two-beam cos²(δ/2) intensity
-    float delta = 4.0 * PI * u_dOverLambda * cosTheta;
-    float intensity = 0.5 * (1.0 + cos(delta));
-
-    // Smooth circular optical aperture illumination profile
-    float aperture = exp(-r * r * 2.6) * (1.0 - smoothstep(0.45, 0.95, r));
-
-    // True He–Ne 632.8 nm crimson-red emission
-    vec3 base = vec3(0.022, 0.012, 0.016);
-    vec3 heNe = vec3(1.0, 0.14, 0.08);
-    vec3 core = vec3(1.0, 0.62, 0.50);
-    vec3 beamCol = mix(heNe, core, pow(max(intensity, 0.0), 3.0) * 0.34);
-
-    vec3 col = base + beamCol * intensity * (0.20 + 1.05 * aperture);
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
-
+// 02: Michelson Interferometer — Pure 2D Canvas (zero WebGL context risk!)
+// Exact Haidinger fringes (He–Ne 632.8 nm): δ = (4πd/λ) cos θ, I = ½ I₀ (1 + cos δ)
 function MichelsonPlate() {
   const canvasRef = useRef(null);
   const hudRef = useRef(null);
@@ -321,47 +341,104 @@ function MichelsonPlate() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const prog = createShaderProgram(canvas, RINGS_PLATE_FRAG);
-    if (!prog) return;
-    const uRes = prog.u('u_res');
-    const uDOverL = prog.u('u_dOverLambda');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const off = document.createElement('canvas');
+    const offCtx = off.getContext('2d');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const D_START = 42.0;
     const D_END = 10.0;
-    const SPEED = 0.85; // λ/s monotonic decrease (collapsing rings toward d → 0)
+    const SPEED = 0.85;
     const SPAN = D_START - D_END;
+    const F_EFF = 0.85;
 
     let dOverL = 28.0;
     let last = performance.now();
     let raf = 0;
     let lastHud = 0;
 
-    const ro = new ResizeObserver(() => prog.resize(1.5));
+    const iw = 200;
+    const ih = 150;
+    off.width = iw;
+    off.height = ih;
+    const img = offCtx.createImageData(iw, ih);
+    const data = img.data;
+    // Precompute radial cosTheta & aperture envelope once (super fast!)
+    const cosGrid = new Float32Array(iw * ih);
+    const envGrid = new Float32Array(iw * ih);
+    const asp = iw / ih;
+    for (let j = 0; j < ih; j++) {
+      const y = (j + 0.5) / ih - 0.5;
+      for (let i = 0; i < iw; i++) {
+        const x = ((i + 0.5) / iw - 0.5) * asp;
+        const r = Math.hypot(x, y);
+        const tt = r / F_EFF;
+        const idx = j * iw + i;
+        cosGrid[idx] = 1 / Math.sqrt(1 + tt * tt);
+        const t = Math.min(1, Math.max(0, (r - 0.45) / 0.5));
+        const ss = t * t * (3 - 2 * t);
+        envGrid[idx] = 0.20 + 1.05 * Math.exp(-r * r * 2.6) * (1 - ss);
+      }
+    }
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.0 : 1.5);
+      const r = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(r.width));
+      const h = Math.max(1, Math.round(r.height));
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    const ro = new ResizeObserver(resize);
     ro.observe(canvas);
-    prog.resize(1.5);
+    resize();
 
     const updateHud = (dL) => {
       if (!hudRef.current) return;
       const dUm = (dL * 0.6328).toFixed(1);
       hudRef.current.textContent = `He–Ne 632.8 nm · d = ${dL.toFixed(1)}λ (${dUm} µm) · ↓ collapsing`;
     };
+
+    const draw = (dL) => {
+      const k = 4.0 * Math.PI * dL;
+      const len = iw * ih;
+      for (let idx = 0; idx < len; idx++) {
+        const intensity = 0.5 * (1 + Math.cos(k * cosGrid[idx]));
+        const mixCore = intensity * intensity * intensity * 0.34;
+        const env = envGrid[idx] * intensity;
+        const p = idx * 4;
+        data[p] = Math.min(255, Math.round((0.022 + 1.0 * env) * 255));
+        data[p + 1] = Math.min(255, Math.round((0.012 + (0.14 + 0.48 * mixCore) * env) * 255));
+        data[p + 2] = Math.min(255, Math.round((0.016 + (0.08 + 0.42 * mixCore) * env) * 255));
+        data[p + 3] = 255;
+      }
+      offCtx.putImageData(img, 0, 0);
+      const r = canvas.getBoundingClientRect();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(off, 0, 0, Math.max(1, r.width), Math.max(1, r.height));
+    };
+
     updateHud(dOverL);
+    draw(dOverL);
 
     const tick = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (!reduced) {
-        dOverL -= SPEED * dt;
-        if (dOverL < D_END) dOverL += SPAN;
-      }
-      prog.gl.uniform2f(uRes, canvas.width, canvas.height);
-      prog.gl.uniform1f(uDOverL, dOverL);
-      prog.draw();
-
-      if (now - lastHud > 80) {
-        updateHud(dOverL);
-        lastHud = now;
+      if (!document.hidden) {
+        if (!reduced) {
+          dOverL -= SPEED * dt;
+          if (dOverL < D_END) dOverL += SPAN;
+        }
+        draw(dOverL);
+        if (now - lastHud > 80) {
+          updateHud(dOverL);
+          lastHud = now;
+        }
       }
       raf = requestAnimationFrame(tick);
     };
@@ -370,7 +447,6 @@ function MichelsonPlate() {
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      prog.dispose();
     };
   }, []);
 
@@ -382,80 +458,128 @@ function MichelsonPlate() {
   );
 }
 
-// 03: Exact 2D Coherent Two-Source Cylindrical Wave Superposition (stationary sources!)
+// 03: Exact 2D Coherent Two-Source Cylindrical Wave Superposition — Pure 2D Canvas (zero WebGL risk!)
 // ψ = sin(k r₁ − ωt)/√(k r₁ + 1.5) + sin(k r₂ − ωt)/√(k r₂ + 1.5),  I = |ψ|²
-// Hyperbolic destructive nodal bands emerge naturally with NO artificial masking
-const INTERFERENCE_PLATE_FRAG = `
-  precision highp float;
-  varying vec2 v_uv;
-  uniform vec2 u_res;
-  uniform float u_time;
-
-  const float PI = 3.14159265359;
-  const float LAMBDA = 0.12;
-  const float D_SEP = 4.0 * LAMBDA; // exact d/λ = 4.0 (stationary coherent pair)
-
-  void main() {
-    vec2 uv = (v_uv - 0.5) * vec2(u_res.x / max(u_res.y, 1.0), 1.0);
-    vec2 s1 = vec2(-0.5 * D_SEP, 0.0);
-    vec2 s2 = vec2( 0.5 * D_SEP, 0.0);
-
-    float r1 = length(uv - s1);
-    float r2 = length(uv - s2);
-
-    float k = (2.0 * PI) / LAMBDA;
-    float omega = 3.4;
-
-    // Regularized 2D cylindrical Green's asymptotic wave: ∝ 1/√(kr)
-    float w1 = sin(k * r1 - omega * u_time) * inversesqrt(k * r1 + 1.5);
-    float w2 = sin(k * r2 - omega * u_time) * inversesqrt(k * r2 + 1.5);
-
-    float psi = w1 + w2;
-    float intensity = psi * psi;
-
-    // Constant linear exposure gain preserves strict I ∝ |ψ|² proportionality
-    float dispI = clamp(intensity * 2.9, 0.0, 1.0);
-    float envelope = 1.0 - smoothstep(0.15, 1.35, length(uv));
-
-    vec3 dark = vec3(0.016, 0.022, 0.040);
-    vec3 peakPos = mix(vec3(0.08, 0.36, 0.98), vec3(0.24, 0.94, 1.0), dispI);
-    vec3 peakNeg = mix(vec3(0.46, 0.18, 0.96), vec3(1.0, 0.58, 0.24), dispI);
-    vec3 waveCol = mix(peakNeg, peakPos, smoothstep(-0.08, 0.08, psi));
-
-    vec3 col = dark + waveCol * dispI * (0.45 + 0.95 * envelope);
-    // Clean coherent source point markers
-    col += vec3(0.92, 0.98, 1.0) * (exp(-r1 * 55.0) + exp(-r2 * 55.0));
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
-
 function SuperpositionPlate() {
   const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const prog = createShaderProgram(canvas, INTERFERENCE_PLATE_FRAG);
-    if (!prog) return;
-    const uRes = prog.u('u_res');
-    const uTime = prog.u('u_time');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const off = document.createElement('canvas');
+    const offCtx = off.getContext('2d');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const LAMBDA = 0.12;
+    const D_SEP = 4.0 * LAMBDA;
+    const K = (2 * Math.PI) / LAMBDA;
+    const OMEGA = 3.4;
+
+    const iw = 180;
+    const ih = 135;
+    off.width = iw;
+    off.height = ih;
+    const img = offCtx.createImageData(iw, ih);
+    const data = img.data;
+    const asp = iw / ih;
+    const len = iw * ih;
+    const kr1 = new Float32Array(len);
+    const kr2 = new Float32Array(len);
+    const a1 = new Float32Array(len);
+    const a2 = new Float32Array(len);
+    const env = new Float32Array(len);
+
+    for (let j = 0; j < ih; j++) {
+      const y = (j + 0.5) / ih - 0.5;
+      for (let i = 0; i < iw; i++) {
+        const x = ((i + 0.5) / iw - 0.5) * asp;
+        const r1 = Math.hypot(x + 0.5 * D_SEP, y);
+        const r2 = Math.hypot(x - 0.5 * D_SEP, y);
+        const idx = j * iw + i;
+        kr1[idx] = K * r1;
+        kr2[idx] = K * r2;
+        a1[idx] = 1 / Math.sqrt(K * r1 + 1.5);
+        a2[idx] = 1 / Math.sqrt(K * r2 + 1.5);
+        const rr = Math.hypot(x, y);
+        const t = Math.min(1, Math.max(0, (rr - 0.15) / 1.2));
+        env[idx] = 0.45 + 0.95 * (1 - t * t * (3 - 2 * t));
+      }
+    }
+
+    const resize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.0 : 1.5);
+      const r = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(r.width));
+      const h = Math.max(1, Math.round(r.height));
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(canvas);
+    resize();
+
+    const draw = (t) => {
+      const wt = OMEGA * t;
+      for (let idx = 0; idx < len; idx++) {
+        const psi = Math.sin(kr1[idx] - wt) * a1[idx] + Math.sin(kr2[idx] - wt) * a2[idx];
+        const dispI = Math.min(1, psi * psi * 2.9);
+        const e = env[idx] * dispI;
+        const mix = Math.min(1, Math.max(0, (psi + 0.08) / 0.16));
+        const s = mix * mix * (3 - 2 * mix);
+
+        const posR = 0.08 + 0.16 * dispI;
+        const posG = 0.36 + 0.58 * dispI;
+        const posB = 0.98 + 0.02 * dispI;
+        const negR = 0.46 + 0.54 * dispI;
+        const negG = 0.18 + 0.40 * dispI;
+        const negB = 0.96 - 0.72 * dispI;
+
+        const p = idx * 4;
+        data[p] = Math.min(255, Math.round((0.016 + (negR + (posR - negR) * s) * e) * 255));
+        data[p + 1] = Math.min(255, Math.round((0.022 + (negG + (posG - negG) * s) * e) * 255));
+        data[p + 2] = Math.min(255, Math.round((0.040 + (negB + (posB - negB) * s) * e) * 255));
+        data[p + 3] = 255;
+      }
+      offCtx.putImageData(img, 0, 0);
+      const r = canvas.getBoundingClientRect();
+      const w = Math.max(1, r.width);
+      const h = Math.max(1, r.height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(off, 0, 0, w, h);
+
+      // Coherent point-source markers
+      const sxOff = (0.5 * D_SEP) * h;
+      [-sxOff, sxOff].forEach((dx) => {
+        const cx = w * 0.5 + dx;
+        const cy = h * 0.5;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 12);
+        g.addColorStop(0, 'rgba(235, 250, 255, 0.95)');
+        g.addColorStop(1, 'rgba(120, 220, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    };
+
     let t = 1.4;
     let last = performance.now();
     let raf = 0;
-
-    const ro = new ResizeObserver(() => prog.resize(1.5));
-    ro.observe(canvas);
-    prog.resize(1.5);
+    draw(t);
 
     const tick = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (!reduced) t += dt;
-      prog.gl.uniform2f(uRes, canvas.width, canvas.height);
-      prog.gl.uniform1f(uTime, t);
-      prog.draw();
+      if (!document.hidden) {
+        if (!reduced) t += dt;
+        draw(t);
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -463,7 +587,6 @@ function SuperpositionPlate() {
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      prog.dispose();
     };
   }, []);
 

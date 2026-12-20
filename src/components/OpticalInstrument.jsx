@@ -169,6 +169,7 @@ const INTERFERENCE_FRAG = `
 export function OpticalInstrument() {
   const sectionRef = useRef(null);
   const glCanvasRef = useRef(null);
+  const fallbackCanvasRef = useRef(null);
   const stageCanvasRef = useRef(null);
   const readoutRef = useRef(null);
 
@@ -178,6 +179,7 @@ export function OpticalInstrument() {
   const [symIdx, setSymIdx] = useState(0);
   const [modeN, setModeN] = useState(5);
   const [modeM, setModeM] = useState(3);
+  const [glActive, setGlActive] = useState(true);
 
   const pointer = useRef({ tx: 0.68, ty: 0.57, x: 0.68, y: 0.57 });
   const modeRef = useRef(0);
@@ -187,42 +189,48 @@ export function OpticalInstrument() {
   const nRef = useRef(5);
   const mRef = useRef(3);
   const shakeFlag = useRef(false);
-  const visibleRef = useRef(false);
+  const glActiveRef = useRef(true);
+  const glDirtyRef = useRef(true);
+  const simTime0Ref = useRef(2.0);
 
-  useEffect(() => {
+  const isSectionVisible = () => {
     const el = sectionRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      ([entry]) => { visibleRef.current = entry.isIntersecting; },
-      { rootMargin: '120px 0px', threshold: 0.01 }
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.bottom > -160 && r.top < window.innerHeight + 160;
+  };
 
-  useEffect(() => { modeRef.current = mode; }, [mode]);
+  useEffect(() => { modeRef.current = mode; glDirtyRef.current = true; }, [mode]);
   useEffect(() => { pausedRef.current = paused; }, [paused]);
-  useEffect(() => { phaseIdxRef.current = phaseIdx; }, [phaseIdx]);
+  useEffect(() => { phaseIdxRef.current = phaseIdx; glDirtyRef.current = true; }, [phaseIdx]);
   useEffect(() => { symIdxRef.current = symIdx; shakeFlag.current = true; }, [symIdx]);
   useEffect(() => { nRef.current = modeN; shakeFlag.current = true; }, [modeN]);
   useEffect(() => { mRef.current = modeM; shakeFlag.current = true; }, [modeM]);
 
-  // Persistent WebGL rAF loop for Mode 0 (Interference) — never clears or tears down on Pause.
+  // Resilient WebGL rAF loop for Mode 0 (Interference) — recovers from context loss,
+  // mobile resize wipes, bfcache, and automatically yields to the local 2D fallback if evicted.
   useEffect(() => {
     const canvas = glCanvasRef.current;
     const section = sectionRef.current;
     if (!canvas || !section) return;
     const prog = createShaderProgram(canvas, INTERFERENCE_FRAG);
-    if (!prog) return;
+    if (!prog) {
+      glActiveRef.current = false;
+      setGlActive(false);
+      return;
+    }
 
-    const uRes = prog.u('u_res');
-    const uTime = prog.u('u_time');
-    const uSrcOff = prog.u('u_srcOff');
-    const uDphi = prog.u('u_dphi');
+    let uRes = prog.u('u_res');
+    let uTime = prog.u('u_time');
+    let uSrcOff = prog.u('u_srcOff');
+    let uDphi = prog.u('u_dphi');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const getMaxDpr = () => (window.innerWidth < 768 ? 1.0 : 1.15);
-    const ro = new ResizeObserver(() => prog.resize(getMaxDpr()));
+    const ro = new ResizeObserver(() => {
+      const info = prog.resize(getMaxDpr());
+      if (info.resized) glDirtyRef.current = true;
+    });
     ro.observe(canvas);
     prog.resize(getMaxDpr());
 
@@ -231,47 +239,103 @@ export function OpticalInstrument() {
       if (e.target?.closest?.('.instrument-top, .instrument-bottom')) return;
       // On touch screens, only reposition emitters on tap (pointerdown) so vertical swipes scroll smoothly!
       if (e.pointerType === 'touch' && e.type === 'pointermove') return;
-      const r = canvas.getBoundingClientRect();
+      const r = section.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return;
       pointer.current.tx = Math.min(0.96, Math.max(0.04, (e.clientX - r.left) / r.width));
       pointer.current.ty = Math.min(0.96, Math.max(0.04, 1 - (e.clientY - r.top) / r.height));
+      if (pausedRef.current) {
+        pointer.current.x = pointer.current.tx;
+        pointer.current.y = pointer.current.ty;
+        glDirtyRef.current = true;
+      }
     };
     section.addEventListener('pointermove', onMove, { passive: true });
-    canvas.addEventListener('pointerdown', onMove, { passive: true });
+    section.addEventListener('pointerdown', onMove, { passive: true });
 
-    let simTime = 2.0;
+    let contextLost = false;
+    let wasVisible = false;
+    const onContextLost = (e) => {
+      e.preventDefault();
+      contextLost = true;
+      glActiveRef.current = false;
+      setGlActive(false);
+    };
+    const onContextRestored = () => {
+      if (prog.rebuild()) {
+        uRes = prog.u('u_res');
+        uTime = prog.u('u_time');
+        uSrcOff = prog.u('u_srcOff');
+        uDphi = prog.u('u_dphi');
+        prog.resize(getMaxDpr());
+        contextLost = false;
+        glActiveRef.current = true;
+        glDirtyRef.current = true;
+        setGlActive(true);
+      }
+    };
+    const onWake = () => {
+      last = performance.now();
+      glDirtyRef.current = true;
+      if (prog.isLost()) {
+        contextLost = true;
+        glActiveRef.current = false;
+        setGlActive(false);
+      }
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
+    window.addEventListener('pageshow', onWake, { passive: true });
+    window.addEventListener('focus', onWake, { passive: true });
+    document.addEventListener('visibilitychange', onWake);
+
     let last = performance.now();
     let lastReadout = 0;
     let raf = 0;
 
-    let renderedOnce = false;
     const frame = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (!document.hidden && visibleRef.current && modeRef.current === 0 && (!renderedOnce || (!pausedRef.current && !reduced))) {
-        if (!pausedRef.current && !reduced) {
-          simTime += dt;
-          pointer.current.x += (pointer.current.tx - pointer.current.x) * 0.14;
-          pointer.current.y += (pointer.current.ty - pointer.current.y) * 0.14;
-        }
-        const aspect = canvas.width / Math.max(canvas.height, 1);
-        const { ox, oy } = pointerToEmitterOffset(pointer.current.x, pointer.current.y, aspect);
-        const dPhi = PHASE_OPTIONS[phaseIdxRef.current].rad;
+      const vis = isSectionVisible();
+      if (vis && !wasVisible) glDirtyRef.current = true;
+      wasVisible = vis;
 
-        prog.gl.uniform2f(uRes, canvas.width, canvas.height);
-        prog.gl.uniform1f(uTime, simTime);
-        prog.gl.uniform2f(uSrcOff, ox, oy);
-        prog.gl.uniform1f(uDphi, dPhi);
-        prog.draw();
-        renderedOnce = true;
+      if (!document.hidden && vis && modeRef.current === 0 && !contextLost && prog.isReady()) {
+        if (glDirtyRef.current || (!pausedRef.current && !reduced)) {
+          if (!pausedRef.current && !reduced) {
+            simTime0Ref.current += dt;
+            pointer.current.x += (pointer.current.tx - pointer.current.x) * 0.14;
+            pointer.current.y += (pointer.current.ty - pointer.current.y) * 0.14;
+          }
+          // Ensure backing buffer stays in sync after silent mobile bar resizes
+          const r = canvas.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            const dpr = Math.min(window.devicePixelRatio || 1, getMaxDpr());
+            const tw = Math.max(1, Math.floor(r.width * dpr));
+            const th = Math.max(1, Math.floor(r.height * dpr));
+            if (Math.abs(canvas.width - tw) > 2 || Math.abs(canvas.height - th) > 2) {
+              prog.resize(getMaxDpr());
+            }
+          }
+          const aspect = canvas.width / Math.max(canvas.height, 1);
+          const { ox, oy } = pointerToEmitterOffset(pointer.current.x, pointer.current.y, aspect);
+          const dPhi = PHASE_OPTIONS[phaseIdxRef.current].rad;
 
-        if (readoutRef.current && (now - lastReadout > 80 || pausedRef.current)) {
-          lastReadout = now;
-          const dOverLam = (2.0 * Math.hypot(ox, oy)) / LAMBDA_WAVE;
-          const angleDeg = (Math.atan2(oy, ox) * 180) / PI;
-          const wt = OMEGA_WAVE * simTime;
-          readoutRef.current.textContent =
-            `d/λ = ${dOverLam.toFixed(2)}  ·  θ = ${angleDeg >= 0 ? '+' : ''}${angleDeg.toFixed(0)}°  ·  Δφ = ${PHASE_OPTIONS[phaseIdxRef.current].label}  ·  ωt = ${wt.toFixed(1)} rad  ·  d₁−d₂ = (m + ½ + Δφ/2π)λ`;
+          prog.gl.uniform2f(uRes, canvas.width, canvas.height);
+          prog.gl.uniform1f(uTime, simTime0Ref.current);
+          prog.gl.uniform2f(uSrcOff, ox, oy);
+          prog.gl.uniform1f(uDphi, dPhi);
+          if (prog.draw()) {
+            glDirtyRef.current = false;
+          }
+
+          if (readoutRef.current && (now - lastReadout > 80 || pausedRef.current)) {
+            lastReadout = now;
+            const dOverLam = (2.0 * Math.hypot(ox, oy)) / LAMBDA_WAVE;
+            const angleDeg = (Math.atan2(oy, ox) * 180) / PI;
+            const wt = OMEGA_WAVE * simTime0Ref.current;
+            readoutRef.current.textContent =
+              `d/λ = ${dOverLam.toFixed(2)}  ·  θ = ${angleDeg >= 0 ? '+' : ''}${angleDeg.toFixed(0)}°  ·  Δφ = ${PHASE_OPTIONS[phaseIdxRef.current].label}  ·  ωt = ${wt.toFixed(1)} rad  ·  d₁−d₂ = (m + ½ + Δφ/2π)λ`;
+          }
         }
       }
       raf = requestAnimationFrame(frame);
@@ -282,7 +346,12 @@ export function OpticalInstrument() {
       cancelAnimationFrame(raf);
       ro.disconnect();
       section.removeEventListener('pointermove', onMove);
-      canvas.removeEventListener('pointerdown', onMove);
+      section.removeEventListener('pointerdown', onMove);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      window.removeEventListener('pageshow', onWake);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
       prog.dispose();
     };
   }, []);
@@ -361,11 +430,11 @@ export function OpticalInstrument() {
       last = now;
       const curMode = modeRef.current;
 
-      if (!document.hidden && visibleRef.current && (curMode === 1 || curMode === 2)) {
+      if (!document.hidden && isSectionVisible() && (curMode === 1 || curMode === 2)) {
         const isPaused = pausedRef.current;
         if (!isPaused) simTime += dt;
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.25 : 2);
         const rect = canvas.getBoundingClientRect();
         const w = Math.max(10, Math.round(rect.width));
         const h = Math.max(10, Math.round(rect.height));
@@ -802,15 +871,125 @@ export function OpticalInstrument() {
     };
   }, []);
 
+  // Dedicated pure-local 2D Canvas full-bleed fallback for Mode 0 (only runs when WebGL is lost/unavailable!)
+  useEffect(() => {
+    if (glActive || mode !== 0) return undefined;
+    const canvas = fallbackCanvasRef.current;
+    if (!canvas) return undefined;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    const off = document.createElement('canvas');
+    const offCtx = off.getContext('2d');
+    let offImg = null;
+    let raf = 0;
+    let last = performance.now();
+    let lastReadout = 0;
+
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (!document.hidden && isSectionVisible() && modeRef.current === 0) {
+        const isPaused = pausedRef.current;
+        if (!isPaused) {
+          simTime0Ref.current += dt;
+          pointer.current.x += (pointer.current.tx - pointer.current.x) * 0.14;
+          pointer.current.y += (pointer.current.ty - pointer.current.y) * 0.14;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(10, Math.round(rect.width));
+        const h = Math.max(10, Math.round(rect.height));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const aspect = w / Math.max(h, 1);
+        const { ox, oy } = pointerToEmitterOffset(pointer.current.x, pointer.current.y, aspect);
+        const dPhi = PHASE_OPTIONS[phaseIdxRef.current].rad;
+        const wt = OMEGA_WAVE * simTime0Ref.current;
+
+        const iw = 160;
+        const ih = Math.max(72, Math.round(iw / Math.max(0.6, aspect)));
+        if (off.width !== iw || off.height !== ih || !offImg) {
+          off.width = iw;
+          off.height = ih;
+          offImg = offCtx.createImageData(iw, ih);
+        }
+        const data = offImg.data;
+        for (let j = 0; j < ih; j += 1) {
+          const uy = 0.5 - (j + 0.5) / ih;
+          const row = j * iw * 4;
+          for (let i = 0; i < iw; i += 1) {
+            const ux = ((i + 0.5) / iw - 0.5) * aspect;
+            const d1 = Math.hypot(ux + ox, uy + oy);
+            const d2 = Math.hypot(ux - ox, uy - oy);
+            const w1 = Math.sin(K_WAVE * d1 - wt) / Math.sqrt(Math.max(K_WAVE * d1, 1.5));
+            const w2 = Math.sin(K_WAVE * d2 - wt + dPhi) / Math.sqrt(Math.max(K_WAVE * d2, 1.5));
+            const psi = w1 + w2;
+            const bright = 1 - Math.exp(-psi * psi * 4.6);
+            const s = Math.min(1, Math.max(0, (psi + 0.04) / 0.08));
+            const t = s * s * (3 - 2 * s);
+            const pR = 0.06 + 0.18 * bright;
+            const pG = 0.38 + 0.57 * bright;
+            const pB = 1.0;
+            const nR = 0.46 + 0.54 * bright;
+            const nG = 0.16 + 0.42 * bright;
+            const nB = 0.96 - 0.74 * bright;
+            const vig = 0.48 + 0.52 * (1 - Math.min(1, Math.max(0, (Math.hypot(ux, uy) - 0.3) / 1.1)));
+            const idx = row + i * 4;
+            data[idx] = Math.min(255, Math.round((0.016 + (nR + (pR - nR) * t) * bright * 1.32) * vig * 255));
+            data[idx + 1] = Math.min(255, Math.round((0.018 + (nG + (pG - nG) * t) * bright * 1.32) * vig * 255));
+            data[idx + 2] = Math.min(255, Math.round((0.028 + (nB + (pB - nB) * t) * bright * 1.32) * vig * 255));
+            data[idx + 3] = 255;
+          }
+        }
+        offCtx.putImageData(offImg, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(off, 0, 0, w, h);
+
+        const s1x = w * 0.5 - ox * h;
+        const s1y = h * 0.5 + oy * h;
+        const s2x = w * 0.5 + ox * h;
+        const s2y = h * 0.5 - oy * h;
+        ctx.strokeStyle = 'rgba(173, 214, 255, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(s1x, s1y); ctx.lineTo(s2x, s2y); ctx.stroke();
+        [[s1x, s1y, '184, 247, 255'], [s2x, s2y, '255, 204, 122']].forEach(([ex, ey, rgb]) => {
+          const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, 16);
+          g.addColorStop(0, `rgba(${rgb}, 0.95)`);
+          g.addColorStop(1, `rgba(${rgb}, 0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(ex, ey, 16, 0, PI * 2); ctx.fill();
+        });
+
+        if (readoutRef.current && (now - lastReadout > 80 || isPaused)) {
+          lastReadout = now;
+          const dOverLam = (2.0 * Math.hypot(ox, oy)) / LAMBDA_WAVE;
+          const angleDeg = (Math.atan2(oy, ox) * 180) / PI;
+          readoutRef.current.textContent =
+            `d/λ = ${dOverLam.toFixed(2)}  ·  θ = ${angleDeg >= 0 ? '+' : ''}${angleDeg.toFixed(0)}°  ·  Δφ = ${PHASE_OPTIONS[phaseIdxRef.current].label}  ·  ωt = ${wt.toFixed(1)} rad  ·  d₁−d₂ = (m + ½ + Δφ/2π)λ`;
+        }
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [glActive, mode]);
+
   const currentMode = MODES[mode];
 
   return (
     <section ref={sectionRef} id="lab" className="instrument-section" aria-labelledby="lab-title">
       <canvas
+        ref={fallbackCanvasRef}
+        className="instrument-canvas"
+        aria-hidden="true"
+        style={{ opacity: mode === 0 && !glActive ? 1 : 0, pointerEvents: 'none' }}
+      />
+      <canvas
         ref={glCanvasRef}
         className="instrument-canvas"
         aria-label="Interactive WebGL physics field"
-        style={{ opacity: mode === 0 ? 1 : 0, pointerEvents: mode === 0 ? 'auto' : 'none' }}
+        style={{ opacity: mode === 0 && glActive ? 1 : 0, pointerEvents: mode === 0 ? 'auto' : 'none' }}
       />
 
       <div className="instrument-top">

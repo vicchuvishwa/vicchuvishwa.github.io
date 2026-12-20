@@ -59,8 +59,8 @@ export function ShaderHero() {
   const centerRef = useRef(null);
   const pointer = useRef({ tx: 0.64, ty: 0.42, x: 0.64, y: 0.42 });
   const pausedRef = useRef(false);
-  const visibleRef = useRef(true);
   const [paused, setPaused] = useState(false);
+  const [glActive, setGlActive] = useState(true);
 
   const togglePause = () => {
     pausedRef.current = !pausedRef.current;
@@ -92,58 +92,121 @@ export function ShaderHero() {
     };
   }, []);
 
-  // WebGL fragment shader loop — pauses automatically off-screen, NEVER tears down on Pause!
+  // Resilient WebGL loop: handles context loss/restore, mobile URL-bar resize wipes,
+  // bfcache/pageshow, visibilitychange, and rect-based visibility so it NEVER goes blank.
   useEffect(() => {
     const canvas = canvasRef.current;
     const section = sectionRef.current;
     if (!canvas || !section) return;
-    const prog = createShaderProgram(canvas, HERO_FRAG);
-    if (!prog) return;
 
-    const uRes = prog.u('u_res');
-    const uMouse = prog.u('u_mouse');
-    const uTime = prog.u('u_time');
+    const prog = createShaderProgram(canvas, HERO_FRAG);
+    if (!prog) {
+      setGlActive(false);
+      return;
+    }
+
+    let uRes = prog.u('u_res');
+    let uMouse = prog.u('u_mouse');
+    let uTime = prog.u('u_time');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let simTime = 1.4;
     let last = performance.now();
     let raf = 0;
+    let needsDraw = true;
+    let contextLost = false;
+    let wasVisible = true;
 
-    const io = new IntersectionObserver(
-      ([entry]) => { visibleRef.current = entry.isIntersecting; },
-      { threshold: 0.02 }
-    );
-    io.observe(section);
+    const isHeroVisible = () => {
+      const r = section.getBoundingClientRect();
+      return r.bottom > -160 && r.top < window.innerHeight + 160;
+    };
 
     const getMaxDpr = () => (window.innerWidth < 768 ? 1.0 : 1.15);
-    const onResize = () => prog.resize(getMaxDpr());
+
+    const onResize = () => {
+      const info = prog.resize(getMaxDpr());
+      if (info.resized) needsDraw = true;
+    };
+
     const onMove = (e) => {
-      if (!visibleRef.current) return;
+      if (!isHeroVisible()) return;
       const r = canvas.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
       pointer.current.tx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
       pointer.current.ty = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height));
+    };
+
+    const onContextLost = (e) => {
+      e.preventDefault();
+      contextLost = true;
+      setGlActive(false);
+    };
+
+    const onContextRestored = () => {
+      if (prog.rebuild()) {
+        uRes = prog.u('u_res');
+        uMouse = prog.u('u_mouse');
+        uTime = prog.u('u_time');
+        prog.resize(getMaxDpr());
+        contextLost = false;
+        needsDraw = true;
+        setGlActive(true);
+      }
+    };
+
+    const onWake = () => {
+      last = performance.now();
+      needsDraw = true;
+      if (prog.isLost()) {
+        contextLost = true;
+        setGlActive(false);
+      }
     };
 
     onResize();
     window.addEventListener('resize', onResize, { passive: true });
     window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pageshow', onWake, { passive: true });
+    window.addEventListener('focus', onWake, { passive: true });
+    document.addEventListener('visibilitychange', onWake);
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
 
-    let renderedOnce = false;
     const frame = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
 
-      if (!document.hidden && visibleRef.current && (!renderedOnce || (!pausedRef.current && !reduced))) {
-        if (!pausedRef.current && !reduced) {
-          simTime += dt;
-          pointer.current.x += (pointer.current.tx - pointer.current.x) * 0.05;
-          pointer.current.y += (pointer.current.ty - pointer.current.y) * 0.05;
+      const vis = isHeroVisible();
+      if (vis && !wasVisible) {
+        needsDraw = true;
+      }
+      wasVisible = vis;
+
+      if (!document.hidden && vis && !contextLost && prog.isReady()) {
+        if (needsDraw || (!pausedRef.current && !reduced)) {
+          if (!pausedRef.current && !reduced) {
+            simTime += dt;
+            pointer.current.x += (pointer.current.tx - pointer.current.x) * 0.05;
+            pointer.current.y += (pointer.current.ty - pointer.current.y) * 0.05;
+          }
+          // Verify dimensions match layout in case a mobile bar collapse occurred silently
+          const r = canvas.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            const dpr = Math.min(window.devicePixelRatio || 1, getMaxDpr());
+            const tw = Math.max(1, Math.floor(r.width * dpr));
+            const th = Math.max(1, Math.floor(r.height * dpr));
+            if (Math.abs(canvas.width - tw) > 2 || Math.abs(canvas.height - th) > 2) {
+              prog.resize(getMaxDpr());
+            }
+          }
+          prog.gl.uniform2f(uRes, canvas.width, canvas.height);
+          prog.gl.uniform2f(uMouse, pointer.current.x, pointer.current.y);
+          prog.gl.uniform1f(uTime, simTime);
+          if (prog.draw()) {
+            needsDraw = false;
+          }
         }
-        prog.gl.uniform2f(uRes, canvas.width, canvas.height);
-        prog.gl.uniform2f(uMouse, pointer.current.x, pointer.current.y);
-        prog.gl.uniform1f(uTime, simTime);
-        prog.draw();
-        renderedOnce = true;
       }
 
       raf = requestAnimationFrame(frame);
@@ -152,16 +215,27 @@ export function ShaderHero() {
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
-      io.disconnect();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pageshow', onWake);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       prog.dispose();
     };
   }, []);
 
   return (
     <section ref={sectionRef} id="top" className="hero" aria-label="Introduction">
-      <canvas ref={canvasRef} className="hero-shader" aria-hidden="true" />
+      {/* Pure local CSS iridescent aurora fallback — visible automatically if WebGL is lost/unavailable */}
+      <div className={`hero-aurora-fallback${paused ? ' paused' : ''}`} aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        className="hero-shader"
+        aria-hidden="true"
+        style={{ opacity: glActive ? 1 : 0 }}
+      />
       <div className="hero-vignette" aria-hidden="true" />
 
       <div ref={centerRef} className="hero-center">
