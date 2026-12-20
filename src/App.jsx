@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Lenis from 'lenis';
+import { DitherPortrait } from './components/DitherPortrait';
 import { GalleryWork } from './components/GalleryWork';
 import { NavBar } from './components/NavBar';
 import { OpticalInstrument } from './components/OpticalInstrument';
@@ -123,25 +124,33 @@ export function App() {
 
         <section id="about" className="about-section" aria-labelledby="about-heading">
           <div className="about-inner">
-            <div className="about-header reveal">
-              <div className="avatar-frame">
-                <img
-                  src="./avatar.jpg"
-                  alt={`${PROFILE.name} — noisy editorial placeholder portrait`}
-                  width="172"
-                  height="172"
-                  loading="lazy"
-                />
-              </div>
-              <div>
+            <div className="about-bio-grid reveal">
+              <DitherPortrait
+                src="./avatar.jpg"
+                alt={`${PROFILE.name} — Bayer-dithered pixel portrait`}
+              />
+
+              <div className="about-bio-copy">
                 <span className="eyebrow">
                   {PROFILE.campus} · {PROFILE.university}
                 </span>
-                <h2 id="about-heading" className="sr-only">About {PROFILE.name}</h2>
-                <p className="manifesto" style={{ margin: 0 }}>
+                <h2 id="about-heading" className="about-name">
+                  {PROFILE.name}
+                </h2>
+                <p className="manifesto" style={{ margin: '0.85rem 0 1.4rem' }}>
                   Four sciences in Years 1 &amp; 2,{' '}
                   <em>specializing in physics</em> in Year 3.
                 </p>
+                <p className="about-blurb">
+                  Studying Physics, Chemistry, Biology &amp; Mathematics in Coimbatore before
+                  diving full-time into Lagrangian mechanics, quantum systems, and computational
+                  modeling. Hover the portrait to shift the Bayer dither matrix.
+                </p>
+                <div className="about-chips">
+                  <a href={PROFILE.github} target="_blank" rel="noreferrer" className="about-chip">GitHub ↗</a>
+                  <a href={PROFILE.linkedin} target="_blank" rel="noreferrer" className="about-chip">LinkedIn ↗</a>
+                  <a href={`mailto:${PROFILE.email}`} className="about-chip">{PROFILE.email}</a>
+                </div>
               </div>
             </div>
 

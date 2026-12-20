@@ -33,8 +33,8 @@ const MODES = [
     id: 1,
     key: 'resonance',
     label: 'Resonance',
-    hint: '2,400 sand grains settle onto stationary nodal curves Φ(x, y) = 0',
-    latex: String.raw`\Phi_{nm}(x,y) = \cos\theta\cos(n\pi x)\cos(m\pi y) + \sin\theta\cos(m\pi x)\cos(n\pi y)`,
+    hint: '2D Neumann eigenmode (∇²Φ + k²Φ = 0) · Sand drifts down −∇|Φ| onto Φ = 0',
+    latex: String.raw`\Phi_{nm}(x,y) = \cos\theta\cos(n\pi x)\cos(m\pi y) + \sin\theta\cos(m\pi x)\cos(n\pi y) \qquad \omega_{nm} = \omega_0\sqrt{n^2+m^2}`,
   },
   {
     id: 2,
@@ -68,14 +68,30 @@ function wrapQ(q) {
   return w;
 }
 
-function chladniVal(x, y, n, m, theta) {
+function chladniFieldAndGrad(x, y, n, m, theta) {
   const isDiag = n === m;
   const ct = isDiag ? 1 : Math.cos(theta);
   const st = isDiag ? 0 : Math.sin(theta);
-  return (
-    ct * Math.cos(n * PI * x) * Math.cos(m * PI * y) +
-    st * Math.cos(m * PI * x) * Math.cos(n * PI * y)
-  );
+  const npx = n * PI * x;
+  const mpy = m * PI * y;
+  const mpx = m * PI * x;
+  const npy = n * PI * y;
+  const cnx = Math.cos(npx), snx = Math.sin(npx);
+  const cmy = Math.cos(mpy), smy = Math.sin(mpy);
+  const cmx = Math.cos(mpx), smx = Math.sin(mpx);
+  const cny = Math.cos(npy), sny = Math.sin(npy);
+
+  const phi = ct * cnx * cmy + st * cmx * cny;
+  const dx = -PI * (ct * n * snx * cmy + st * m * smx * cny);
+  const dy = -PI * (ct * m * cnx * smy + st * n * cmx * sny);
+  return { phi, dx, dy };
+}
+
+function reflect01(v) {
+  let r = v;
+  if (r < 0.008) r = 0.016 - r;
+  if (r > 0.992) r = 1.984 - r;
+  return Math.min(0.992, Math.max(0.008, r));
 }
 
 function pointerToEmitterOffset(px, py, aspect) {
@@ -353,7 +369,7 @@ export function OpticalInstrument() {
         ctx.clearRect(0, 0, w, h);
 
         if (curMode === 1) {
-          // === DARK-THEME CHLADNI PLATE (2,400 LUMINOUS QUARTZ SAND GRAINS) ===
+          // === DARK-THEME CHLADNI PLATE (PHYSICALLY HONEST 2D NEUMANN EIGENMODE) ===
           if (shakeFlag.current) {
             shakeFlag.current = false;
             scatterSand();
@@ -361,7 +377,12 @@ export function OpticalInstrument() {
           const n = nRef.current;
           const m = mRef.current;
           const theta = SYM_OPTIONS[symIdxRef.current].theta;
-          const omega = 1.45 * Math.sqrt(n * n + m * m);
+          const isDeg = n === m;
+          const symLabel = isDeg ? 'Pure (n = m)' : SYM_OPTIONS[symIdxRef.current].label;
+          const normScale = isDeg || symIdxRef.current === 2 ? 1.0 : 0.72;
+
+          // Exact 2D Helmholtz eigenfrequency omega_nm = omega_0 * sqrt(n^2 + m^2)
+          const omega = 0.75 * Math.sqrt(n * n + m * m);
           const timeFac = Math.cos(omega * simTime);
 
           const plateSize = Math.min(w * 0.72, h * 0.92);
@@ -371,7 +392,7 @@ export function OpticalInstrument() {
           // Soft ambient cyan/indigo glow beneath the obsidian plate
           const aura = ctx.createRadialGradient(
             px + plateSize * 0.5, py + plateSize * 0.5, plateSize * 0.25,
-            px + plateSize * 0.5, py + plateSize * 0.5, plateSize * 0.75
+            px + plateSize * 0.5, py + plateSize * 0.5, plateSize * 0.78
           );
           aura.addColorStop(0, 'rgba(36, 214, 255, 0.14)');
           aura.addColorStop(0.6, 'rgba(139, 92, 246, 0.06)');
@@ -379,32 +400,48 @@ export function OpticalInstrument() {
           ctx.fillStyle = aura;
           ctx.fillRect(0, 0, w, h);
 
-          const res = 64;
+          // High-resolution standing-wave basin + whisper-thin exact nodal guide Phi = 0
+          const res = 76;
           if (off.width !== res || off.height !== res || !offImg) {
             off.width = res;
             off.height = res;
             offImg = offCtx.createImageData(res, res);
           }
           const d = offImg.data;
-          const normScale = n === m ? 1 : 0.72;
           for (let j = 0; j < res; j += 1) {
             const y = (j + 0.5) / res;
             for (let i = 0; i < res; i += 1) {
               const x = (i + 0.5) / res;
-              const phi = chladniVal(x, y, n, m, theta) * normScale;
-              const u = phi * timeFac;
+              const { phi, dx, dy } = chladniFieldAndGrad(x, y, n, m, theta);
+              const phiN = phi * normScale;
+              const u = phiN * timeFac;
               const amp = Math.min(1, Math.abs(u));
-              const nodalGlow = Math.exp(-Math.abs(phi) * 16) * 26;
+              // Gradient-compensated nodal line distance so thickness is uniform across all (n, m)
+              const gradMag = Math.max(Math.hypot(dx, dy) * normScale, 1e-3);
+              const distNorm = Math.abs(phiN) / gradMag;
+              const nodalLine = Math.exp(-distNorm * 130) * 0.42;
+
               const idx = (j * res + i) * 4;
+              let r = 10;
+              let g = 12;
+              let b = 20;
               if (u >= 0) {
-                d[idx] = Math.min(255, Math.round(11 + nodalGlow));
-                d[idx + 1] = Math.min(255, Math.round(14 + amp * 58 + nodalGlow));
-                d[idx + 2] = Math.min(255, Math.round(22 + amp * 98 + nodalGlow));
+                r += amp * 8;
+                g += amp * 54;
+                b += amp * 102;
               } else {
-                d[idx] = Math.min(255, Math.round(11 + amp * 74 + nodalGlow));
-                d[idx + 1] = Math.min(255, Math.round(14 + amp * 34 + nodalGlow * 0.8));
-                d[idx + 2] = Math.min(255, Math.round(22 + amp * 68 + nodalGlow));
+                r += amp * 68;
+                g += amp * 26;
+                b += amp * 84;
               }
+              // Faint cyan theoretical curve underneath sand so zero-crossing alignment is unmistakable
+              r += nodalLine * 46;
+              g += nodalLine * 195;
+              b += nodalLine * 240;
+
+              d[idx] = Math.min(255, Math.round(r));
+              d[idx + 1] = Math.min(255, Math.round(g));
+              d[idx + 2] = Math.min(255, Math.round(b));
               d[idx + 3] = 255;
             }
           }
@@ -418,26 +455,34 @@ export function OpticalInstrument() {
           ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(off, px, py, plateSize, plateSize);
 
+          // Physically faithful sand transport:
+          //   - RMS acoustic hopping proportional to local amplitude |Phi|
+          //   - Downhill drift along -grad(|Phi|) (grains thrown off antinodes settle into nodal valleys)
+          //   - Elastic boundary reflection off [0, 1]^2 (zero random teleportation!)
           if (!isPaused) {
             for (let i = 0; i < SAND_COUNT; i += 1) {
               const g = sand[i];
-              const amp = Math.abs(chladniVal(g.x, g.y, n, m, theta) * normScale);
-              if (amp > 0.032) {
-                const kick = 0.006 + amp * 0.028;
-                g.x += (Math.random() - 0.5) * kick;
-                g.y += (Math.random() - 0.5) * kick;
-                if (g.x < 0.005 || g.x > 0.995 || g.y < 0.005 || g.y > 0.995) {
-                  g.x = Math.random();
-                  g.y = Math.random();
-                }
-              } else {
-                g.x += (Math.random() - 0.5) * 0.0012;
-                g.y += (Math.random() - 0.5) * 0.0012;
+              const { phi, dx, dy } = chladniFieldAndGrad(g.x, g.y, n, m, theta);
+              const phiN = phi * normScale;
+              const amp = Math.abs(phiN);
+
+              if (amp > 0.018) {
+                const sgn = phiN >= 0 ? 1 : -1;
+                const gMag = Math.max(Math.hypot(dx, dy) * normScale, 1e-3);
+                const nx = -(sgn * dx * normScale) / gMag;
+                const ny = -(sgn * dy * normScale) / gMag;
+
+                // Downhill drift + acoustic Brownian hop scaled smoothly by RMS amplitude
+                const drift = 0.0028 * amp;
+                const hop = 0.0018 + 0.016 * amp;
+                g.x = reflect01(g.x + nx * drift + (Math.random() - 0.5) * hop);
+                g.y = reflect01(g.y + ny * drift + (Math.random() - 0.5) * hop);
               }
             }
           }
 
-          ctx.fillStyle = '#f8f0d8';
+          // Render crisp quartz sand grains glowing softly against the obsidian plate
+          ctx.fillStyle = '#faf0d2';
           for (let i = 0; i < SAND_COUNT; i += 1) {
             const g = sand[i];
             ctx.fillRect(px + g.x * plateSize, py + g.y * plateSize, 1.85, 1.85);
@@ -451,18 +496,35 @@ export function OpticalInstrument() {
           ctx.roundRect(px, py, plateSize, plateSize, 20);
           ctx.stroke();
 
+          // Clean outer corner labels & live standing-wave oscillation meter cos(omega_nm t)
           ctx.font = '500 11px "JetBrains Mono", monospace';
-          ctx.fillStyle = 'rgba(244, 243, 239, 0.72)';
+          ctx.fillStyle = 'rgba(244, 243, 239, 0.78)';
           ctx.textAlign = 'left';
-          ctx.fillText(`(${n}, ${m}) · ${SYM_OPTIONS[symIdxRef.current].label}`, 12, 22);
+          ctx.fillText(`(${n}, ${m}) · ${symLabel}`, 12, 22);
           ctx.textAlign = 'right';
-          ctx.fillStyle = 'rgba(36, 214, 255, 0.88)';
+          ctx.fillStyle = 'rgba(36, 214, 255, 0.9)';
           ctx.fillText(`ω/ω₀ = √${n * n + m * m}`, w - 12, 22);
+
+          // Live vertical cos(omega_nm t) phase bar beside plate (desktop width)
+          if (w > 560) {
+            const mx = 16;
+            const my = h * 0.5 - 56;
+            const mh = 112;
+            ctx.fillStyle = 'rgba(244, 243, 239, 0.1)';
+            ctx.beginPath(); ctx.roundRect(mx, my, 4, mh, 99); ctx.fill();
+            const dotY = my + mh * 0.5 - timeFac * (mh * 0.44);
+            ctx.fillStyle = timeFac >= 0 ? '#24d6ff' : '#ff993d';
+            ctx.beginPath(); ctx.arc(mx + 2, dotY, 4.5, 0, PI * 2); ctx.fill();
+            ctx.font = '500 9px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillStyle = 'rgba(244, 243, 239, 0.5)';
+            ctx.fillText('cos ωt', mx, my - 10);
+          }
 
           if (readoutRef.current && (now - lastReadout > 80 || isPaused)) {
             lastReadout = now;
             readoutRef.current.textContent =
-              `(n, m) = (${n}, ${m})  ·  ${SYM_OPTIONS[symIdxRef.current].label}  ·  ωₙₘ/ω₀ = √${n * n + m * m} (${Math.sqrt(n * n + m * m).toFixed(3)})  ·  cos(ωₙₘt) = ${timeFac >= 0 ? '+' : ''}${timeFac.toFixed(2)}`;
+              `(${n}, ${m}) · ${symLabel}  ·  ωₙₘ/ω₀ = √${n * n + m * m} (${Math.sqrt(n * n + m * m).toFixed(3)})  ·  cos(ωₙₘt) = ${timeFac >= 0 ? '+' : ''}${timeFac.toFixed(2)}  ·  ∂Φ/∂n|∂Ω = 0`;
           }
         } else {
           // === DARK-THEME PHASE PORTRAIT + LIVE SYNCHRONIZED SWINGING PENDULUM ===

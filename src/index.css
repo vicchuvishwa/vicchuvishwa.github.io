@@ -911,31 +911,86 @@ button {
   margin-bottom: 1rem;
 }
 
-/* ============ Avatar Portrait Frame ============ */
-.about-header {
+/* ============ Editorial About Bio + Bayer-Dithered Pixel Portrait ============ */
+.about-bio-grid {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(220px, 310px) minmax(0, 1fr);
   align-items: center;
-  gap: clamp(1.5rem, 3.5vw, 3rem);
-  margin-bottom: clamp(2.5rem, 5vw, 4rem);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  margin-bottom: clamp(3rem, 6vw, 5rem);
 }
 
-.avatar-frame {
+.dither-frame {
   position: relative;
-  width: clamp(112px, 14vw, 172px);
+  width: 100%;
   aspect-ratio: 1;
-  border-radius: 22px;
+  border-radius: 20px;
   overflow: hidden;
+  background: #07070b;
   border: 1px solid var(--line-hi);
-  background: #0c0e14;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(36, 214, 255, 0.1);
+  cursor: crosshair;
 }
 
-.avatar-frame img {
+.dither-canvas {
   width: 100%;
   height: 100%;
-  object-fit: cover;
   display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.dither-badge {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: rgba(244, 243, 239, 0.85);
+  background: rgba(7, 7, 11, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 3px 9px;
+  pointer-events: none;
+}
+
+.about-name {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: clamp(1.1rem, 1.4vw, 1.35rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.about-blurb {
+  margin: 0 0 1.4rem;
+  max-width: 56ch;
+  color: var(--ink-muted);
+  font-size: 0.98rem;
+  line-height: 1.6;
+}
+
+.about-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.about-chip {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink);
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--line-hi);
+  background: rgba(255, 255, 255, 0.04);
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.about-chip:hover {
+  border-color: var(--cyan);
+  background: rgba(36, 214, 255, 0.12);
 }
 
 .footer-email {
@@ -1205,12 +1260,12 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   .hero-title {
     font-size: clamp(3rem, 13vw, 4.4rem);
   }
-  .about-header {
+  .about-bio-grid {
     grid-template-columns: 1fr;
-    gap: 1.25rem;
+    gap: 1.5rem;
   }
-  .avatar-frame {
-    width: 120px;
+  .dither-frame {
+    max-width: 240px;
   }
   .instrument-section {
     padding: 3.5rem 1rem 2rem;
