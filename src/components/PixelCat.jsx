@@ -8,10 +8,10 @@ export function PixelCat() {
   return (
     <span className="cat-logo-wrap" aria-hidden="true">
       <img
-        src="./cat-logo.jpg"
+        src="./cat-logo.png"
         alt=""
-        width="44"
-        height="44"
+        width="48"
+        height="48"
         className="cat-logo-img"
       />
       <span className="cat-zzz">
