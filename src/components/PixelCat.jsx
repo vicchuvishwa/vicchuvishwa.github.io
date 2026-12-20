@@ -1,75 +1,85 @@
+const PALETTE = {
+  o: '#1a1b24', // soft dark outline for crisp readability
+  w: '#f7f5f0', // warm pearl cream fur
+  s: '#dcd9d2', // soft belly/ear shadow
+  p: '#ff8fab', // cute pink blush / inner ear / nose
+  e: '#0b0c12', // crisp pupil
+  c: '#24d6ff', // tiny cyan sparkle / eye glint
+  g: '#ff9c42', // warm amber bell
+};
+
+// Hand-crafted 18×14 chonky sitting pixel cat (balanced, expressive, readable at 36px)
+const FRAME_IDLE = [
+  '..................',
+  '..oo......oo......',
+  '.opwo....owpo.....',
+  '.owwooooowwwo.....',
+  '.owwwwwwwwwwo...o.',
+  'oowwwewwwewwwoo.o.',
+  'owwepwepwepwwwo.o.',
+  '.owwwwwwwwwwo..oo.',
+  '..owwwwwwwwwo.oo..',
+  '..oowwggwwwoo.o...',
+  '.owwwwwwwwwwoo....',
+  '.owwswwwwswwwo....',
+  '..oowwoooowwo.....',
+  '..................',
+];
+
+const FRAME_BLINK = [
+  '..................',
+  '..oo......oo......',
+  '.opwo....owpo.....',
+  '.owwooooowwwo.....',
+  '.owwwwwwwwwwo..o..',
+  'oowwwwwwwwwwwo.o..',
+  'owwpoepoepoowwo.o.',
+  '.owwwwwwwwwwo..oo.',
+  '..owwwwwwwwwo.oo..',
+  '..oowwggwwwoo.o...',
+  '.owwwwwwwwwwoo....',
+  '.owwswwwwswwwo....',
+  '..oowwoooowwo.....',
+  '..................',
+];
+
+function renderPixels(grid) {
+  const rects = [];
+  for (let y = 0; y < grid.length; y += 1) {
+    const row = grid[y];
+    for (let x = 0; x < row.length; x += 1) {
+      const ch = row[x];
+      if (ch !== '.' && PALETTE[ch]) {
+        rects.push(<rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={PALETTE[ch]} />);
+      }
+    }
+  }
+  return rects;
+}
+
 /**
- * Cute animated pixel-art cat logo batting a tiny cyan quantum orb.
- * Pure SVG with crispEdges — zero canvas overhead, pauses automatically on reduced-motion.
+ * Adorable hand-drawn pixel-art cat logo with gentle breathing bob, blinking eyes,
+ * and a twinkling cyan pixel sparkle on hover.
  */
 export function PixelCat() {
   return (
     <svg
       className="pixel-cat"
-      viewBox="0 0 22 16"
-      width="34"
-      height="25"
+      viewBox="0 0 18 14"
+      width="36"
+      height="28"
       shapeRendering="crispEdges"
       aria-hidden="true"
     >
-      {/* Swishing tail */}
-      <g className="cat-tail">
-        <rect x="1" y="9" width="2" height="1" fill="#f4f3ef" />
-        <rect x="0" y="7" width="2" height="2" fill="#f4f3ef" />
-        <rect x="1" y="5" width="1" height="2" fill="#f4f3ef" />
-        <rect x="1" y="5" width="1" height="1" fill="#24d6ff" />
+      <g className="cat-body-bob">
+        <g className="cat-frame-idle">{renderPixels(FRAME_IDLE)}</g>
+        <g className="cat-frame-blink">{renderPixels(FRAME_BLINK)}</g>
       </g>
-
-      {/* Body */}
-      <rect x="3" y="8" width="9" height="6" fill="#f4f3ef" />
-      <rect x="4" y="7" width="7" height="1" fill="#f4f3ef" />
-      {/* Tiny back foot & belly shadow */}
-      <rect x="3" y="14" width="2" height="1" fill="#d5d3cd" />
-      <rect x="6" y="14" width="2" height="1" fill="#f4f3ef" />
-      <rect x="10" y="14" width="2" height="1" fill="#f4f3ef" />
-
-      {/* Warm collar / tiny bell */}
-      <rect x="5" y="8" width="6" height="1" fill="#8c63ff" />
-      <rect x="8" y="9" width="1" height="1" fill="#ff9c42" />
-
-      {/* Head & ears */}
-      <g className="cat-head">
-        {/* Left ear */}
-        <rect x="4" y="1" width="1" height="2" fill="#f4f3ef" />
-        <rect x="5" y="2" width="1" height="1" fill="#ff9c42" />
-        <rect x="6" y="2" width="1" height="1" fill="#f4f3ef" />
-        {/* Right ear */}
-        <rect x="10" y="2" width="1" height="1" fill="#f4f3ef" />
-        <rect x="11" y="2" width="1" height="1" fill="#ff9c42" />
-        <rect x="12" y="1" width="1" height="2" fill="#f4f3ef" />
-        {/* Face */}
-        <rect x="4" y="3" width="9" height="4" fill="#f4f3ef" />
-        <rect x="5" y="7" width="7" height="1" fill="#f4f3ef" />
-
-        {/* Sparkling cyan pixel eyes (blink smoothly!) */}
-        <g className="cat-eyes">
-          <rect x="6" y="4" width="1" height="2" fill="#070709" />
-          <rect x="10" y="4" width="1" height="2" fill="#070709" />
-          <rect x="6" y="4" width="1" height="1" fill="#24d6ff" />
-          <rect x="10" y="4" width="1" height="1" fill="#24d6ff" />
-        </g>
-
-        {/* Cute pink/amber pixel nose */}
-        <rect x="8" y="6" width="1" height="1" fill="#ff9c42" />
-      </g>
-
-      {/* Playful front paw batting the orb */}
-      <g className="cat-paw">
-        <rect x="12" y="10" width="3" height="2" fill="#f4f3ef" />
-        <rect x="14" y="11" width="1" height="1" fill="#d5d3cd" />
-      </g>
-
-      {/* Bouncing cyan quantum orb the cat plays with */}
-      <g className="cat-orb">
-        <rect x="17" y="9" width="3" height="3" fill="#24d6ff" />
-        <rect x="18" y="8" width="1" height="1" fill="#24d6ff" />
-        <rect x="18" y="12" width="1" height="1" fill="#24d6ff" />
-        <rect x="17" y="9" width="1" height="1" fill="#ffffff" />
+      {/* Cute floating cyan pixel sparkle above the cat */}
+      <g className="cat-sparkle">
+        <rect x="15" y="1" width="1" height="3" fill="#24d6ff" />
+        <rect x="14" y="2" width="3" height="1" fill="#24d6ff" />
+        <rect x="15" y="2" width="1" height="1" fill="#ffffff" />
       </g>
     </svg>
   );
