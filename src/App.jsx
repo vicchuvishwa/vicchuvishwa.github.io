@@ -129,7 +129,7 @@ export function App() {
           <div className="about-inner">
             <div className="about-bio-grid reveal">
               <DitherPortrait
-                src="./avatar.jpg"
+                src="./avatar.jpg?v=2"
                 alt={`${PROFILE.name} — Bayer-dithered pixel portrait`}
               />
 
