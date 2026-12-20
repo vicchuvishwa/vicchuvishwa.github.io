@@ -26,7 +26,7 @@ const MODES = [
     id: 0,
     key: 'interference',
     label: 'Interference',
-    hint: 'Move in X & Y to reposition coherent emitters S₁, S₂',
+    hint: 'Move or tap in X & Y to place emitters S₁, S₂ · swipe vertically to scroll',
     latex: String.raw`\psi(\mathbf{r},t) = \frac{\sin(kd_1 - \omega t)}{\sqrt{kd_1}} + \frac{\sin(kd_2 - \omega t + \Delta\phi)}{\sqrt{kd_2}} \qquad I \propto |\psi|^2`,
   },
   {
@@ -228,6 +228,8 @@ export function OpticalInstrument() {
     const onMove = (e) => {
       if (modeRef.current !== 0) return;
       if (e.target?.closest?.('.instrument-top, .instrument-bottom')) return;
+      // On touch screens, only reposition emitters on tap (pointerdown) so vertical swipes scroll smoothly!
+      if (e.pointerType === 'touch' && e.type === 'pointermove') return;
       const r = canvas.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return;
       pointer.current.tx = Math.min(0.96, Math.max(0.04, (e.clientX - r.left) / r.width));
@@ -332,10 +334,15 @@ export function OpticalInstrument() {
       if (modeRef.current !== 2) return;
       draggingPhase = true;
       setPhaseFromPointer(e);
-      canvas.setPointerCapture?.(e.pointerId);
+      if (e.pointerType === 'mouse') {
+        canvas.setPointerCapture?.(e.pointerId);
+      }
     };
     const onMove = (e) => {
-      if (modeRef.current === 2 && draggingPhase) setPhaseFromPointer(e);
+      if (modeRef.current === 2 && draggingPhase) {
+        if (e.pointerType === 'touch') return;
+        setPhaseFromPointer(e);
+      }
     };
     const onUp = () => { draggingPhase = false; };
 

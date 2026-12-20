@@ -144,7 +144,7 @@ export function App() {
                 <p className="about-blurb">
                   Studying Physics, Chemistry, Biology &amp; Mathematics in Coimbatore before
                   diving full-time into Lagrangian mechanics, quantum systems, and computational
-                  modeling. Hover the portrait to shift the Bayer dither matrix.
+                  modeling. Hover or tap the portrait to shift the pixel dither.
                 </p>
                 <div className="about-chips">
                   <a href={PROFILE.github} target="_blank" rel="noreferrer" className="about-chip">GitHub ↗</a>

@@ -645,7 +645,7 @@ button {
   height: 100%;
   display: block;
   cursor: crosshair;
-  touch-action: none;
+  touch-action: pan-y;
 }
 
 .instrument-top,
@@ -753,7 +753,7 @@ button {
   width: 100%;
   height: 100%;
   display: block;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: crosshair;
 }
 
@@ -763,12 +763,19 @@ button {
   align-items: center;
   max-width: 100%;
   overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
   color: rgba(244, 243, 239, 0.94);
   background: rgba(7, 7, 11, 0.88);
   border: 1px solid rgba(244, 243, 239, 0.16);
   border-radius: 999px;
   padding: 0.56rem 1.28rem;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.lab-eq-pill::-webkit-scrollbar,
+.mono-eq::-webkit-scrollbar {
+  display: none;
 }
 
 .lab-eq-pill .katex {
@@ -1191,6 +1198,7 @@ dialog[open]:where(:not([data-closing]))::backdrop {
   padding: 1rem 1.25rem;
   margin-bottom: 1.5rem;
   overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .mono-next {
@@ -1241,24 +1249,31 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 @media (max-width: 600px) {
   .nav {
     grid-template-columns: auto 1fr auto;
-    gap: 0.5rem;
-    padding: 0.9rem 1rem;
+    gap: 0.45rem;
+    padding: 0.85rem 1rem;
   }
   .nav-center {
     justify-self: center;
-    gap: 0.75rem;
+    gap: 0.7rem;
     font-size: 0.78rem;
   }
   .nav-contact {
     padding: 0.42rem 0.78rem;
-    font-size: 0.76rem;
+    font-size: 0.75rem;
   }
   .hero {
-    padding-top: 5.5rem;
-    min-height: 88svh;
+    padding: 5.5rem 1rem 2rem;
+    min-height: 86svh;
   }
   .hero-title {
-    font-size: clamp(3rem, 13vw, 4.4rem);
+    font-size: clamp(2.9rem, 12.5vw, 4.2rem);
+  }
+  .gallery-section,
+  .about-section {
+    padding: 4rem 1rem;
+  }
+  .gallery-grid {
+    gap: 2.25rem;
   }
   .about-bio-grid {
     grid-template-columns: 1fr;
@@ -1268,27 +1283,57 @@ dialog[open]:where(:not([data-closing]))::backdrop {
     max-width: 240px;
   }
   .instrument-section {
-    padding: 3.5rem 1rem 2rem;
-    min-height: 82svh;
+    padding: 3.5rem 1rem 1.8rem;
+    min-height: 80svh;
   }
   .instrument-stage {
-    height: clamp(300px, 44vh, 380px);
+    height: clamp(320px, 46vh, 420px);
+    margin: 0.9rem auto;
+  }
+  .instrument-modes {
+    max-width: 100%;
+    flex-wrap: wrap;
+    border-radius: 18px;
   }
   .lab-eq-pill {
     border-radius: 14px;
-    padding: 0.45rem 0.85rem;
+    padding: 0.46rem 0.85rem;
+  }
+  .lab-eq-pill .katex {
+    font-size: 0.78em;
   }
   .lab-readout-pill {
     border-radius: 12px;
-    font-size: 0.66rem;
+    font-size: 0.65rem;
     padding: 0.36rem 0.7rem;
   }
   .mode-btn {
-    padding: 0.5rem 0.8rem;
+    padding: 0.5rem 0.85rem;
     font-size: 0.78rem;
-    min-height: 38px;
+    min-height: 40px;
+  }
+  .mode-btn-sm {
+    padding: 0.42rem 0.7rem;
+    min-height: 36px;
+  }
+  .instrument-toggle {
+    min-height: 40px;
+  }
+  .instrument-hint {
+    font-size: 0.64rem;
+    border-radius: 12px;
+  }
+  .monograph {
+    border-radius: 20px;
+    padding: 1.25rem;
+  }
+  dialog:modal {
+    padding: 0.75rem;
   }
   .areas-grid {
     grid-template-columns: 1fr;
+  }
+  .footer {
+    padding: 3.5rem 1rem 2rem;
   }
 }

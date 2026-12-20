@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-// Classic 4×4 ordered Bayer dithering threshold matrix (0..15 / 16)
+// Classic 4×4 ordered Bayer dithering matrix (0..15)
 const BAYER_4X4 = [
   0, 8, 2, 10,
   12, 4, 14, 6,
@@ -9,8 +9,9 @@ const BAYER_4X4 = [
 ];
 
 /**
- * Renders the profile image through a real ordered Bayer dithering + pixelation + analog noise pipeline.
- * Hovering smoothly resolves the pixel block size from retro 5px pixel art to finer 2px noisy halftone.
+ * Color-preserving ordered 4×4 Bayer dithering + stylized pixelation + subtle analog noise
+ * tailored to the dark obsidian / iris / cyan / amber palette of the portfolio.
+ * Hover (desktop) or tap (mobile) toggles between chunky stylized pixel-dither and crisper detail.
  */
 export function DitherPortrait({ src, alt }) {
   const wrapRef = useRef(null);
@@ -25,12 +26,11 @@ export function DitherPortrait({ src, alt }) {
     const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
 
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.src = src;
 
     let loaded = false;
     let inView = false;
-    let hovering = false;
+    let sharp = false;
     let targetCell = 5;
     let curCell = 5;
     let raf = 0;
@@ -42,25 +42,24 @@ export function DitherPortrait({ src, alt }) {
     );
     io.observe(wrap);
 
-    const onEnter = () => { hovering = true; targetCell = 2; };
-    const onLeave = () => { hovering = false; targetCell = 5; };
+    const setSharp = (val) => {
+      sharp = val;
+      targetCell = val ? 2.5 : 5;
+    };
+    const onEnter = () => setSharp(true);
+    const onLeave = () => setSharp(false);
+    const onClick = () => setSharp(!sharp);
+
     wrap.addEventListener('pointerenter', onEnter);
     wrap.addEventListener('pointerleave', onLeave);
-
-    // Pre-size quantized obsidian -> cobalt -> cyan -> ice palette
-    const ramp = (level) => {
-      if (level <= 0.16) return [7, 7, 11];       // deep obsidian
-      if (level <= 0.42) return [28, 66, 178];    // cobalt
-      if (level <= 0.72) return [36, 214, 255];   // electric cyan
-      return [238, 248, 255];                     // crisp ice white
-    };
+    wrap.addEventListener('click', onClick);
 
     const drawFrame = () => {
       if (!loaded) return;
       const rect = wrap.getBoundingClientRect();
       const size = Math.max(120, Math.round(rect.width));
       const cell = Math.max(2, Math.round(curCell));
-      const gw = Math.max(24, Math.floor(size / cell));
+      const gw = Math.max(28, Math.floor(size / cell));
       const gh = gw;
 
       if (srcCanvas.width !== gw || srcCanvas.height !== gh) {
@@ -72,30 +71,41 @@ export function DitherPortrait({ src, alt }) {
         canvas.height = gh;
       }
 
+      srcCtx.imageSmoothingEnabled = false;
       srcCtx.drawImage(img, 0, 0, gw, gh);
       const srcData = srcCtx.getImageData(0, 0, gw, gh).data;
       const out = ctx.createImageData(gw, gh);
       const d = out.data;
 
-      // Subtle living analog noise shimmer every few frames
-      const seed = (frameCount >> 2) * 17;
+      const seed = (frameCount >> 2) * 31;
+      const levels = sharp ? 6 : 4; // quantized retro posterization preserving iris/cyan/amber hues
+      const step = 255 / (levels - 1);
+      const spread = sharp ? 36 : 56;
+      const noiseAmt = sharp ? 14 : 24;
 
       for (let y = 0; y < gh; y += 1) {
+        // Subtle CRT scanline dimming on every alternate pixel row
+        const scan = (y & 1) === 0 ? 1.0 : sharp ? 0.94 : 0.88;
         for (let x = 0; x < gw; x += 1) {
           const i = (y * gw + x) * 4;
-          // Perceptual luminance with boosted contrast for crisp silhouette
-          const lumRaw = (0.299 * srcData[i] + 0.587 * srcData[i + 1] + 0.114 * srcData[i + 2]) / 255;
-          const contrasted = Math.min(1, Math.max(0, (lumRaw - 0.08) * 1.42));
-
-          // Ordered 4x4 Bayer threshold + subtle live analog film grain
           const bayer = BAYER_4X4[(y & 3) * 4 + (x & 3)] / 16 - 0.5;
           const hash = (((x * 374761393 + y * 668265263 + seed) ^ 1274126177) & 255) / 255 - 0.5;
-          const val = contrasted + bayer * 0.34 + hash * (hovering ? 0.08 : 0.13);
+          const dither = bayer * spread + hash * noiseAmt;
 
-          const [r, g, b] = ramp(val);
-          d[i] = r;
-          d[i + 1] = g;
-          d[i + 2] = b;
+          let r = Math.round((srcData[i] + dither) / step) * step * scan;
+          let g = Math.round((srcData[i + 1] + dither) / step) * step * scan;
+          let b = Math.round((srcData[i + 2] + dither) / step) * step * scan;
+
+          // Keep dark background pure obsidian matching #070709
+          if (r < 22 && g < 22 && b < 32) {
+            r = 7;
+            g = 7;
+            b = 11;
+          }
+
+          d[i] = Math.max(0, Math.min(255, r));
+          d[i + 1] = Math.max(0, Math.min(255, g));
+          d[i + 2] = Math.max(0, Math.min(255, b));
           d[i + 3] = 255;
         }
       }
@@ -112,9 +122,9 @@ export function DitherPortrait({ src, alt }) {
       frameCount += 1;
       if (loaded && inView && !reduced) {
         const diff = targetCell - curCell;
-        if (Math.abs(diff) > 0.05) curCell += diff * 0.16;
-        // Animate subtle grain at ~15 fps (calm analog feel, ultra-low CPU)
-        if (frameCount % 4 === 0 || Math.abs(diff) > 0.05) {
+        if (Math.abs(diff) > 0.05) curCell += diff * 0.18;
+        // Subtle living analog noise shimmer (~12 fps, ultra-low CPU)
+        if (frameCount % 5 === 0 || Math.abs(diff) > 0.05) {
           drawFrame();
         }
       }
@@ -127,13 +137,20 @@ export function DitherPortrait({ src, alt }) {
       io.disconnect();
       wrap.removeEventListener('pointerenter', onEnter);
       wrap.removeEventListener('pointerleave', onLeave);
+      wrap.removeEventListener('click', onClick);
     };
   }, [src]);
 
   return (
-    <div ref={wrapRef} className="dither-frame" role="img" aria-label={alt}>
+    <div
+      ref={wrapRef}
+      className="dither-frame"
+      role="img"
+      aria-label={alt}
+      title="Hover or tap to shift pixel dither"
+    >
       <canvas ref={canvasRef} className="dither-canvas" />
-      <span className="dither-badge mono">BAYER · 4×4</span>
+      <span className="dither-badge mono">PIXEL · DITHER</span>
     </div>
   );
 }
