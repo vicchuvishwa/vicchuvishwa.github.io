@@ -30,6 +30,7 @@ html {
   color: var(--ink);
   font-family: var(--font-sans);
   line-height: 1.5;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -46,6 +47,10 @@ body {
   margin: 0;
   overflow-x: clip;
   background: var(--bg);
+}
+
+main {
+  overflow-x: clip;
 }
 
 a {
@@ -656,6 +661,13 @@ button {
   justify-content: space-between;
   gap: 1.5rem;
   pointer-events: none;
+  min-width: 0;
+}
+
+.instrument-top > *,
+.instrument-bottom > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .instrument-modes {
