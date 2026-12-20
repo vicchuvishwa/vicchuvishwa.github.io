@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { STUDIES } from '../data/profile';
 import { attachDialogBehaviors, closeDialogSmoothly } from '../utils/dialog';
+import { GlassTabs } from './GlassTabs';
 import { LivePhysicsPlate } from './PhysicsPlates';
 import { Tex } from './Tex';
 
-const FILTERS = ['All', 'Projects', 'Physics', 'Chemistry', 'Biology', 'Maths'];
+const FILTER_ITEMS = ['All', 'Projects', 'Physics', 'Chemistry', 'Biology', 'Maths'].map((f) => ({
+  value: f,
+  label: f,
+}));
 
 export function GalleryWork() {
   const [filter, setFilter] = useState('All');
@@ -42,20 +46,12 @@ export function GalleryWork() {
             </h2>
           </div>
 
-          <div className="instrument-modes" role="tablist" aria-label="Filter by discipline">
-            {FILTERS.map((f) => (
-              <button
-                key={f}
-                type="button"
-                role="tab"
-                aria-selected={filter === f}
-                className={`mode-btn ${filter === f ? 'active' : ''}`}
-                onClick={() => setFilter(f)}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
+          <GlassTabs
+            items={FILTER_ITEMS}
+            value={filter}
+            onChange={setFilter}
+            ariaLabel="Filter by discipline"
+          />
         </div>
 
         <div className="gallery-grid">

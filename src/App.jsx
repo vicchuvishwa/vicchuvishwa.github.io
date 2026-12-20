@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Lenis from 'lenis';
 import { DitherPortrait } from './components/DitherPortrait';
 import { GalleryWork } from './components/GalleryWork';
+import { GlassTabs } from './components/GlassTabs';
 import { LiquidGlassDefs } from './components/LiquidGlassDefs';
 import { NavBar } from './components/NavBar';
 import { OpticalInstrument } from './components/OpticalInstrument';
@@ -156,26 +157,15 @@ export function App() {
             </div>
 
             <div className="reveal" style={{ '--delay': '110ms', marginBottom: '2rem' }}>
-              <div className="instrument-modes" role="tablist" aria-label="Degree phase">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={track === 'foundation'}
-                  className={`mode-btn ${track === 'foundation' ? 'active' : ''}`}
-                  onClick={() => setTrack('foundation')}
-                >
-                  Year 1–2 · Blended
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={track === 'major'}
-                  className={`mode-btn ${track === 'major' ? 'active' : ''}`}
-                  onClick={() => setTrack('major')}
-                >
-                  Year 3 · Physics Major
-                </button>
-              </div>
+              <GlassTabs
+                items={[
+                  { value: 'foundation', label: 'Year 1–2 · Blended' },
+                  { value: 'major', label: 'Year 3 · Physics Major' },
+                ]}
+                value={track}
+                onChange={setTrack}
+                ariaLabel="Degree phase"
+              />
             </div>
 
             <div className="areas-grid reveal" style={{ '--delay': '140ms' }}>

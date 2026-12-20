@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createShaderProgram } from '../utils/webgl';
+import { GlassTabs } from './GlassTabs';
 import { Tex } from './Tex';
 
 const PI = Math.PI;
@@ -830,11 +831,12 @@ export function OpticalInstrument() {
         </button>
       </div>
 
-      {/* Dedicated clean stage for Mode 1 (Chladni Sand Plate) & Mode 2 (Synchronized Pendulum Phase) */}
+      {/* Fixed-slot stage keeps header, mode pills, and readouts at EXACT same Y across all 3 modes */}
       <div
         className="instrument-stage"
         style={{
-          display: mode === 0 ? 'none' : 'block',
+          visibility: mode === 0 ? 'hidden' : 'visible',
+          pointerEvents: mode === 0 ? 'none' : 'auto',
         }}
       >
         <canvas
@@ -847,51 +849,37 @@ export function OpticalInstrument() {
       <div className="instrument-bottom" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.7rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem' }}>
-            <div className="instrument-modes" role="tablist" aria-label="Simulation modes">
-              {MODES.map((m) => (
-                <button
-                  key={m.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === m.id}
-                  className={`mode-btn ${mode === m.id ? 'active' : ''}`}
-                  onClick={() => setMode(m.id)}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
+            <GlassTabs
+              items={MODES.map((m) => ({ value: m.id, label: m.label }))}
+              value={mode}
+              onChange={setMode}
+              ariaLabel="Simulation modes"
+            />
 
             {mode === 0 && (
-              <div className="instrument-modes instrument-submodes" role="group" aria-label="Phase difference">
-                <span className="submode-label">Δφ</span>
-                {PHASE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={`mode-btn mode-btn-sm ${phaseIdx === opt.id ? 'active' : ''}`}
-                    onClick={() => setPhaseIdx(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <GlassTabs
+                items={PHASE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
+                value={phaseIdx}
+                onChange={setPhaseIdx}
+                role="group"
+                ariaLabel="Phase difference"
+                className="instrument-submodes"
+                btnClassName="mode-btn-sm"
+                prefix={<span className="submode-label">Δφ</span>}
+              />
             )}
 
             {mode === 1 && (
               <>
-                <div className="instrument-modes instrument-submodes" role="group" aria-label="Mode superposition symmetry">
-                  {SYM_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className={`mode-btn mode-btn-sm ${symIdx === opt.id ? 'active' : ''}`}
-                      onClick={() => setSymIdx(opt.id)}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <GlassTabs
+                  items={SYM_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
+                  value={symIdx}
+                  onChange={setSymIdx}
+                  role="group"
+                  ariaLabel="Mode superposition symmetry"
+                  className="instrument-submodes"
+                  btnClassName="mode-btn-sm"
+                />
                 <div className="instrument-modes instrument-submodes" aria-label="Mode n">
                   <span className="submode-label">n</span>
                   <button type="button" className="mode-btn mode-btn-sm" onClick={() => setModeN((v) => Math.max(1, v - 1))}>−</button>
@@ -909,7 +897,7 @@ export function OpticalInstrument() {
                   className="instrument-toggle"
                   onClick={() => { shakeFlag.current = true; }}
                 >
-                  Shake
+                  <span>Shake</span>
                 </button>
               </>
             )}
