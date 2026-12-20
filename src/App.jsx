@@ -147,7 +147,6 @@ export function App() {
                   modeling. Hover or tap the portrait to shift the pixel dither.
                 </p>
                 <div className="about-chips">
-                  <a href={PROFILE.github} target="_blank" rel="noreferrer" className="about-chip">GitHub ↗</a>
                   <a href={PROFILE.linkedin} target="_blank" rel="noreferrer" className="about-chip">LinkedIn ↗</a>
                   <a href={`mailto:${PROFILE.email}`} className="about-chip">{PROFILE.email}</a>
                 </div>
@@ -216,7 +215,6 @@ export function App() {
               {PROFILE.name} · {PROFILE.role} · {PROFILE.city}
             </span>
             <div className="footer-links">
-              <a href={PROFILE.github} target="_blank" rel="noreferrer">GitHub ↗</a>
               <a href={PROFILE.linkedin} target="_blank" rel="noreferrer">LinkedIn ↗</a>
               <a
                 href="#top"

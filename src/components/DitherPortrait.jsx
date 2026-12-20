@@ -150,7 +150,6 @@ export function DitherPortrait({ src, alt }) {
       title="Hover or tap to shift pixel dither"
     >
       <canvas ref={canvasRef} className="dither-canvas" />
-      <span className="dither-badge mono">PIXEL · DITHER</span>
     </div>
   );
 }

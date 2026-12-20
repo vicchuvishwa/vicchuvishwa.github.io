@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PROFILE } from '../data/profile';
+import { PixelCat } from './PixelCat';
 
 export function NavBar() {
   const [scrolled, setScrolled] = useState(false);
@@ -14,8 +15,7 @@ export function NavBar() {
   return (
     <header className={`nav ${scrolled ? 'scrolled' : ''}`}>
       <a href="#top" className="nav-mark" aria-label={`${PROFILE.name}, home`}>
-        <span className="nav-mark-dot" aria-hidden="true" />
-        <span>{PROFILE.monogram}</span>
+        <PixelCat />
       </a>
 
       <nav className="nav-center" aria-label="Main">
